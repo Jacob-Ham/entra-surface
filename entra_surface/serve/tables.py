@@ -1,6 +1,7 @@
 """Server-side table filtering, sorting and pagination."""
 from __future__ import annotations
 
+import json
 import threading
 from collections import OrderedDict
 
@@ -26,12 +27,18 @@ def _serve_table_id(res_id):
         "priv_app_ownership": "owned-table",
         "privileged_users": "privileged-users-table",
         "groups": "groups-table",
+        "group_access_exposure": "group-exposure-table",
+        "devices": "devices-table",
+        "tenant_posture": "tenant-posture-table",
+        "directory_settings": "directory-settings-table",
+        "admin_units": "admin-units-table",
         "ad_sync_users": "ad-sync-users-table",
         "app_dir_roles": "app-dir-roles-table",
         "app_inventory": "app-inventory-table",
         "enterprise_apps": "enterprise-apps-table",
         "authentication_methods": "authentication-methods-table",
         "certificate_auth_users": "certificate-auth-users-table",
+        "mfa_registrations": "mfa-registrations-table",
         "ca_exposure": "table-ca_exposure",
         "azure_arc_machines": "arc-machines-table",
         "azure_arc_sps": "arc-principals-table",
@@ -129,6 +136,81 @@ def serve_field_map(table_id, f, owner=None, ctx=None):
             "dynMods": ", ".join(f.get("dyn_mods", [])),
             "grpMembers": str(f.get("member_count", 0)),
             "grpOwners": str(len(f.get("owners", []))),
+        })
+    elif table_id == "group-exposure-table":
+        rule = (f.get("dyn_rule") or "").strip()
+        fields.update({
+            "severity": f.get("severity", "Info"),
+            "group": f.get("group_name") or "",
+            "grpExpFlags": ", ".join(f.get("exposure_flags") or []),
+            "grpExpAccess": f.get("exposure_access") or "",
+            "grpExpOwners": ", ".join(f.get("non_admin_owners") or []),
+            "grpMembers": str(f.get("member_count", 0)),
+            "grpPriv": str(f.get("priv_member_count", 0)),
+            "grpType": grp_type_value(f),
+            "groupSource": group_source_value(f, {"graph": graph}),
+            "grpRoles": ", ".join(r["name"] for r in f.get("dir_roles", [])),
+            "dynRule": rule if rule not in ("", "[]") else "",
+            "id": f.get("group_id") or "",
+        })
+    elif table_id == "devices-table":
+        owners = f.get("dev_owners") or []
+        fields.update({
+            "severity": f.get("severity", "Info"),
+            "device": f.get("device_name") or "",
+            "devOs": f.get("dev_os") or "",
+            "devOsVersion": f.get("dev_os_version") or "",
+            "devTrust": f.get("dev_trust") or "",
+            "devCompliant": f.get("dev_compliant_label") or "",
+            "devManaged": f.get("dev_managed_label") or "",
+            "devLastLogon": f.get("dev_last_logon") or "",
+            "devOwner": ", ".join(o.get("display_name") or o.get("upn") or "" for o in owners),
+            "devOwnerUpn": ", ".join(o.get("upn") or "" for o in owners if o.get("upn")),
+            "devOwnerPriv": (f.get("dev_owner_max_sev") or "") if owners else "",
+            "devTags": ", ".join(f.get("dev_tags") or []),
+            "devStatus": (f.get("status") or {}).get("label") or "",
+            "devOwnership": f.get("dev_ownership") or "",
+            "devModel": f.get("dev_model") or "",
+            "devDomain": f.get("dev_domain") or "",
+            "devGroups": ", ".join(f.get("dev_groups") or []),
+            "id": f.get("device_id") or "",
+        })
+    elif table_id == "tenant-posture-table":
+        fields.update({
+            "severity": f.get("severity", "Info"),
+            "postureSetting": f.get("posture_setting") or "",
+            "postureArea": f.get("posture_area") or "",
+            "postureValue": f.get("posture_value") or "",
+            "postureDetail": f.get("posture_detail") or "",
+            "postureSource": f.get("posture_source") or "",
+        })
+    elif table_id == "directory-settings-table":
+        fields.update({
+            "severity": f.get("severity", "Info"),
+            "dirSettingName": f.get("dir_setting_name") or "",
+            "dirSettingHighlights": f.get("dir_setting_highlights") or "",
+            "dirSettingSummary": f.get("dir_setting_summary") or "",
+            "dirSettingTemplateId": f.get("dir_setting_template_id") or "",
+            "id": f.get("primary_id") or "",
+        })
+    elif table_id == "admin-units-table":
+        rule = (f.get("au_dyn_rule") or "").strip()
+        scoped = f.get("au_scoped_roles") or []
+        fields.update({
+            "severity": f.get("severity", "Info"),
+            "auName": f.get("au_name") or "",
+            "auRestricted": "Restricted (RMAU)" if f.get("au_restricted") else "Standard",
+            "auMemType": f.get("au_mem_type") or "",
+            "auScopedRoles": ", ".join(
+                f"{r.get('role') or ''} ({r.get('principal_name') or ''})"
+                for r in scoped),
+            "auMembers": str(f.get("au_member_count", 0)),
+            "auPrivMembers": str(f.get("au_priv_member_count", 0)),
+            "auDynMods": ", ".join(f.get("au_dyn_mods") or []),
+            "auDynRule": rule if rule not in ("", "[]") else "",
+            "auDynAttrs": ", ".join(f.get("au_dyn_attrs") or []),
+            "auVisibility": f.get("au_visibility") or "",
+            "id": f.get("au_id") or "",
         })
     elif table_id in ("owned-table", "unowned-table"):
         owners = [owner] if owner is not None else f.get("owners", [])
@@ -233,6 +315,48 @@ def serve_field_map(table_id, f, owner=None, ctx=None):
             "authSettings": f.get("auth_settings_summary") or "",
             "authSource": f.get("auth_source") or "",
             "authId": f.get("auth_source_id") or "",
+        })
+    elif table_id == "mfa-registrations-table":
+        fields.update({
+            "mfaUser": f.get("mfa_user") or "",
+            "mfaUpn": f.get("mfa_upn") or "",
+            "mfaState": f.get("mfa_state") or "",
+            "mfaMethods": ", ".join(f.get("mfa_methods") or []),
+            "mfaDefault": f.get("mfa_default") or "",
+            "mfaPhone": f.get("mfa_phone") or "",
+            "mfaEmail": f.get("mfa_email") or "",
+            "mfaApps": str(f.get("mfa_apps") or ""),
+            "mfaRequirements": json.dumps(
+                f.get("mfa_requirements") or {}, sort_keys=True, default=str),
+            "id": f.get("primary_id") or "",
+        })
+    elif table_id == "auth-enrichment-table":
+        fields["check"] = "authentication_enrichment"
+        fields["category"] = "auth"
+        def _yn(value):
+            if value is None or value == "":
+                return ""
+            return "Yes" if value else "No"
+        fields.update({
+            "enrichUser": f.get("display_name") or "",
+            "enrichUpn": f.get("upn") or "",
+            "enrichObjectId": f.get("object_id") or "",
+            "enrichType": f.get("user_type") or "",
+            "enrichEnabled": _yn(f.get("account_enabled")),
+            "enrichExists": f.get("if_exists_label") or "",
+            "enrichThrottle": f.get("throttle_label") or "",
+            "enrichPreferred": f.get("preferred_label") or "",
+            "enrichPassword": _yn(f.get("has_password")),
+            "enrichNgc": f.get("remote_ngc") or "",
+            "enrichFido": str(f.get("fido_count") or ""),
+            "enrichDomain": f.get("domain_type_label") or "",
+            "enrichSso": _yn(f.get("desktop_sso")),
+            "enrichUpnLabel": f.get("tenant_user_id_label") or "",
+            "enrichBoilerplate": f.get("tenant_boilerplate") or "",
+            "enrichKmsi": _yn(f.get("kmsi_disabled")),
+            "enrichSignup": _yn(f.get("signup_disallowed")),
+            "enrichSource": f.get("source") or "",
+            "enrichError": f.get("error") or "",
         })
     elif table_id == "app-inventory-table":
         t = f.get("target") or {}
@@ -369,6 +493,9 @@ def build_serve_records(results, graph=None):
                 add(serve_field_map("groups-table", f, ctx=ctx), gid=gid)
                 if f.get("dynamic") and (f.get("dyn_rule") or "").strip() not in ("", "[]"):
                     add(serve_field_map("dynamic-groups-table", f, ctx=ctx), gid=gid)
+            elif res["id"] == "group_access_exposure":
+                add(serve_field_map("group-exposure-table", f, ctx=ctx),
+                    gid=f.get("group_id", ""))
             elif res["id"] == "ad_sync_users":
                 add(serve_field_map("ad-sync-users-table", f, ctx=ctx),
                     owner=f.get("user_id", ""))
@@ -425,9 +552,13 @@ def _ast_has_text(ast):
     return any(_ast_has_text(child) for child in ast.get("children") or ())
 
 
-def _advanced_filter(entry, table_id, ast, row_ctx):
+def _advanced_filter(entry, table_id, ast, row_ctx, findings=None):
     """Filter findings once per row and reuse the field map for uniq keys."""
-    findings = entry["findings"]
+    if findings is None:
+        findings = entry.get("findings")
+        if findings is None and callable(entry.get("findings_fn")):
+            findings = entry["findings_fn"]()
+    findings = findings or []
     uniq_fields = extract_uniq_fields(ast)
     search = entry["search"] if _ast_has_text(ast) else None
 
@@ -498,7 +629,10 @@ def serve_table_response(table_id, qs):
     else:
         skmap = entry.get("sort_keys") or {}
         sort_key = skmap.get(sort, sort)
-    findings = entry["findings"]
+    findings = entry.get("findings")
+    if findings is None and callable(entry.get("findings_fn")):
+        findings = entry["findings_fn"]()
+    findings = findings or []
     row_q = q
     if mode == "advanced" and q:
         try:
@@ -509,12 +643,16 @@ def serve_table_response(table_id, qs):
             return {"error": f"invalid advanced filter: {exc}"}, 400
         if ast is not None:
             row_ctx = entry.get("ctx")
-            cache_key = (serve_generation(), table_id,
-                         id(entry["findings"]), q)
-            filtered = _adv_cache_get(cache_key)
-            if filtered is None:
-                filtered = _advanced_filter(entry, table_id, ast, row_ctx)
-                _adv_cache_put(cache_key, filtered)
+            if callable(entry.get("findings_fn")):
+                filtered = _advanced_filter(entry, table_id, ast, row_ctx,
+                                            findings=findings)
+            else:
+                cache_key = (serve_generation(), table_id,
+                             id(entry["findings"]), q)
+                filtered = _adv_cache_get(cache_key)
+                if filtered is None:
+                    filtered = _advanced_filter(entry, table_id, ast, row_ctx)
+                    _adv_cache_put(cache_key, filtered)
             findings = filtered
             row_q = ""
     payload = {}

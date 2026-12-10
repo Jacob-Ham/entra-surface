@@ -7,6 +7,7 @@ import json
 import os
 import re
 import sqlite3
+import sys
 import tempfile
 from collections import Counter
 from pathlib import Path
@@ -14,11 +15,12 @@ from pathlib import Path
 CACHE_DIR = Path(__file__).resolve().parents[1] / "data" / "databases" / ".cache"
 
 
-CACHE_VERSION = 24
+CACHE_VERSION = 27
 
 CACHE_FINGERPRINT_TABLES = (
     "Users", "ServicePrincipals", "Applications", "Groups", "Devices",
     "RoleAssignments", "AppRoleAssignments", "AZroleAssignments", "Policys",
+    "AuthorizationPolicys", "DirectorySettings", "AdministrativeUnits",
 )
 
 

@@ -165,7 +165,7 @@ REPORT_CSS = """<style>
     font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em;
   }
   .settings-value {
-    color: var(--text-secondary); font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    color: var(--text-secondary); font-family: inherit;
     font-size: 11.5px; line-height: 1.45; overflow-wrap: anywhere;
   }
   .settings-note {
@@ -275,7 +275,7 @@ REPORT_CSS = """<style>
     color: var(--text-muted); font-size: 10px; text-transform: uppercase;
     letter-spacing: 0.02em; margin-right: 5px;
   }
-  .summary-bar .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; color: var(--text-primary); }
+  .summary-bar .mono { font-size: inherit; color: var(--text-primary); }
   .tabs { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 20px 0 6px; }
   .tab-btn {
     background: var(--surface-1); color: var(--text-secondary);
@@ -458,6 +458,7 @@ REPORT_CSS = """<style>
     .tp-rows-label { display: none; }
     .tp-info { padding: 0 6px; }
   }
+  pre { font-family: inherit; }
   table { border-collapse: collapse; font-size: 13px; table-layout: fixed; }
   table.findings { width: 100%; }
   thead th {
@@ -555,7 +556,7 @@ REPORT_CSS = """<style>
   tbody td { padding: 11px 14px; border-bottom: 1px solid var(--gridline); vertical-align: top; overflow-wrap: anywhere; }
   tbody tr:hover { background: var(--row-hover); }
   tbody tr.hidden { display: none; }
-  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; color: var(--text-secondary); overflow-wrap: anywhere; }
+  .mono { font-family: inherit; font-size: inherit; color: var(--text-secondary); overflow-wrap: anywhere; }
   .muted { color: var(--text-muted); font-size: 12px; }
   .badge {
     display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 600;
@@ -582,7 +583,7 @@ REPORT_CSS = """<style>
   .tag-spray { color: var(--status-medium); border-color: color-mix(in srgb, var(--status-medium) 45%, transparent); }
   .tag-divergence { color: var(--status-low); border-color: color-mix(in srgb, var(--status-low) 45%, transparent); }
   .realm { margin: 8px 0 10px; color: var(--text-secondary); font-size: 12px; }
-  .realm b { color: var(--text-primary); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; }
+  .realm b { color: var(--text-primary); font-family: inherit; font-size: inherit; }
   details.inline-more { display: inline; }
   details.inline-more summary { display: inline; cursor: pointer; color: var(--accent); }
   details.inline-more > span { display: inline; }
@@ -591,7 +592,7 @@ REPORT_CSS = """<style>
     background: var(--surface-1); margin: 4px 0 6px;
   }
   .engine-card .kv-table { width: 100%; }
-  .perm { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; border-bottom: 1px dotted var(--text-muted); cursor: default; overflow-wrap: anywhere; }
+  .perm { font-family: inherit; font-size: inherit; border-bottom: 1px dotted var(--text-muted); cursor: default; overflow-wrap: anywhere; }
   .az-count { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; border: 1px solid var(--border); color: var(--text-primary); background: var(--surface-1); margin-right: 4px; vertical-align: 1px; }
   td.clickable { cursor: pointer; }
   td.clickable:hover { text-decoration: none; color: var(--text-primary); background: var(--row-hover); }
@@ -644,7 +645,7 @@ REPORT_CSS = """<style>
   }
   .kv-table td { padding: 6px 0; font-size: 12.5px; overflow-wrap: anywhere; vertical-align: top; }
   .kv-table pre {
-    margin: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px;
+    margin: 0; font-family: inherit; font-size: 11.5px;
     white-space: pre-wrap; overflow-wrap: anywhere; background: var(--page-plane);
     border: 1px solid var(--border); border-radius: 6px; padding: 8px; max-height: 240px; overflow: auto;
   }
@@ -716,6 +717,9 @@ JS_FILTER_MODULE = """<script id="filter-module">
   var LIST_FIELDS = {roles:1, eligible:1, grproles:1, grptype:1, dynmods:1, dynattrs:1,
     azroles:1, azusrroles:1, azsproles:1, adtags:1, appdirroles:1,
     polapps:1, polcontrols:1, arcazroles:1,
+    grpexpflags:1, grpexpowners:1,
+    devtags:1, devgroups:1, devowner:1, devownerupn:1,
+    auscopedroles:1, audynmods:1, audynattrs:1,
     owner:1, ownerupn:1, ownerstatus:1};
 
   // column-name aliases -> DOM field names (any-match), mirrored from Python
@@ -728,9 +732,9 @@ JS_FILTER_MODULE = """<script id="filter-module">
     privapps: ['privapps'], capablegrp: ['capgroups'], capgroups: ['capgroups'],
     groupsowned: ['grpowned'], grpowned: ['grpowned'], caexcl: ['caexcl'],
     accountsource: ['hybrid'], hybrid: ['hybrid'],
-    status: ['userstatus', 'status', 'spstatus', 'ownerstatus', 'adstatus'],
+    status: ['userstatus', 'status', 'spstatus', 'ownerstatus', 'adstatus', 'devstatus'],
     userstatus: ['userstatus'], spstatus: ['spstatus'],
-    ownerstatus: ['ownerstatus'], adstatus: ['adstatus'],
+    ownerstatus: ['ownerstatus'], adstatus: ['adstatus'], devstatus: ['devstatus'],
     ownersource: ['ownersource'], owneraddn: ['owneraddn'],
     ownersid: ['owneradsid'], owneradsid: ['owneradsid'],
     ownerimmutableid: ['ownerimmutableid'],
@@ -1564,10 +1568,14 @@ REPORT_JS = """<script>
     var sections = Array.prototype.slice.call(document.querySelectorAll('section[data-category]'));
     function apply(category) {
       var caView = window.__caView || 'main';
+      var tenantView = window.__tenantView || 'main';
       sections.forEach(function(s) {
         var hidden = category !== 'all' && s.getAttribute('data-category') !== category;
         if (!hidden && s.hasAttribute('data-caview')) {
           hidden = s.getAttribute('data-caview') !== caView;
+        }
+        if (!hidden && s.hasAttribute('data-tenantview')) {
+          hidden = s.getAttribute('data-tenantview') !== tenantView;
         }
         s.classList.toggle('hidden', hidden);
       });
@@ -4680,6 +4688,12 @@ REPORT_JS = """<script>
         });
   }
   window.__loadDirtyTables = loadDirtyTables;
+  window.__reloadTable = function(tableId) {
+    var table = document.getElementById(tableId);
+    if (!table) return;
+    if (table.__reloadFiltered) table.__reloadFiltered();
+    else if (typeof window.__makeLoader === 'function') window.__makeLoader(table);
+  };
 
   var filterTimer = null;
   function scheduleFilterLoads() {
@@ -4731,6 +4745,24 @@ REPORT_JS = """<script>
         });
         var activeCat = document.querySelector('#category-tabs .tab-btn.active');
         if (activeCat) activeCat.click();  // re-applies category + view visibility
+      });
+    });
+  }
+
+  // Tenant & Settings view tabs: tenant settings / Active Directory
+  var tenantViewTabs = document.querySelectorAll('#tenant-view-tabs .drawer-tab');
+  if (tenantViewTabs.length) {
+    Array.prototype.forEach.call(tenantViewTabs, function(tab) {
+      tab.addEventListener('click', function() {
+        window.__tenantView = tab.getAttribute('data-tenantview');
+        Array.prototype.forEach.call(tenantViewTabs, function(t) {
+          t.classList.toggle('active', t === tab);
+        });
+        var activeCat = document.querySelector('#category-tabs .tab-btn.active');
+        if (activeCat) activeCat.click();  // re-applies category + view visibility
+        setTimeout(function() {
+          if (window.__loadDirtyTables) window.__loadDirtyTables();
+        }, 0);
       });
     });
   }

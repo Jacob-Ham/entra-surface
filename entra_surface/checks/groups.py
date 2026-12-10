@@ -346,3 +346,250 @@ def check_groups(ctx):
     return findings
 
 
+def check_group_access_exposure(ctx):
+    """Public / self-joinable M365 groups and non-admin-owned groups granting
+    app access, roles, Azure RBAC, or nested membership in higher-value groups."""
+    graph = ctx["graph"]
+    groups = graph.get("group") or {}
+    if not groups:
+        return []
+
+    role_sev = ctx["check_cfg"]["directory_roles"]
+    capable = ctx["capable_groups"]
+    group_roles = ctx["group_roles"]
+    group_eligible_roles = ctx.get("group_eligible_roles") or {}
+    analysis_indexes = ctx.get("analysis_indexes") or {}
+    parents_by_child = (analysis_indexes.get("parents_by_child")
+                        or graph.get("group_parents")
+                        or group_parents_index(graph["group_member_group"]))
+    effective = (analysis_indexes.get("effective_membership")
+                 or compute_effective_group_membership(graph))
+
+    # Determine which users are directory-role admins (Critical/High active roles)
+    admin_user_ids = set()
+    direct_user_roles = ctx.get("direct_user_roles")
+    if direct_user_roles is None:
+        direct_user_roles = direct_directory_roles_by_user(graph, role_sev)
+    for uid, roles in direct_user_roles.items():
+        if any(is_privileged(role_rating_severity(r)) for r in roles):
+            admin_user_ids.add(uid)
+    for gid, roles in group_roles.items():
+        if any(is_privileged(role_rating_severity(r)) for r in roles):
+            admin_user_ids |= effective["users_by_group"].get(gid, set())
+
+    # Map user_id -> privilege severity from privileged_users (includes app owners, etc.)
+    priv_user_ids = set(admin_user_ids)
+    for uf in ctx.get("user_findings") or []:
+        if is_privileged(uf.get("severity") or "Info") and uf.get("user_id"):
+            priv_user_ids.add(uf["user_id"])
+
+    # App role assignments granted directly to groups (SSO/app access)
+    apps_by_group = defaultdict(list)
+    for ra in graph.get("role_assigns") or []:
+        pid = ra.get("principal_id")
+        if pid not in groups:
+            continue
+        res_id = ra.get("resource_id") or ""
+        res_sp = graph["sp"].get(res_id) or {}
+        res_name = (res_sp.get("displayName") or res_sp.get("appDisplayName")
+                    or res_id or "Application")
+        if res_name not in apps_by_group[pid]:
+            apps_by_group[pid].append(res_name)
+    for gid in apps_by_group:
+        apps_by_group[gid].sort(key=str.lower)
+
+    def group_label(gid):
+        rec = groups.get(gid)
+        return (rec.get("displayName") or gid) if rec else gid
+
+    def user_label(uid):
+        u = graph["user"].get(uid)
+        if not u:
+            return uid
+        return u.get("userPrincipalName") or u.get("displayName") or uid
+
+    # Ancestor walk (cycle-safe) to detect nesting under higher-value parents
+    def ancestor_ids(gid):
+        out = set()
+        stack = list(parents_by_child.get(gid, ()))
+        while stack:
+            cur = stack.pop()
+            if cur in out or cur == gid:
+                continue
+            out.add(cur)
+            stack.extend(parents_by_child.get(cur, ()))
+        return out
+
+    # Precompute role paths per group
+    role_path_cache = {}
+
+    def role_paths_for(gid):
+        if gid not in role_path_cache:
+            role_path_cache[gid] = resolve_group_role_paths(
+                gid, group_roles, graph["group_member_group"], group_label,
+                parents_by_child=parents_by_child)
+        return role_path_cache[gid]
+
+    findings = []
+    for gid, rec in sorted(groups.items()):
+        name = rec.get("displayName") or gid
+        types = [t for t in json_list(rec.get("groupTypes")) if isinstance(t, str)]
+        visibility = (rec.get("visibility") or "").strip()
+        is_unified = any(t.lower() == "unified" for t in types)
+        is_public = (visibility.lower() == "public" or rec.get("isPublic") in (1, True))
+        rule = (rec.get("membershipRule") or "").strip()
+        dynamic = bool(rule) and rule not in ("[]",)
+        synced = (rec.get("dirSyncEnabled") in (1, True)
+                  or bool(rec.get("onPremisesSecurityIdentifier")))
+        assignable = rec.get("isAssignableToRole") in (1, True)
+
+        dir_roles = role_paths_for(gid)
+        elig_roles = list(group_eligible_roles.get(gid, []))
+        az_roles = list(graph["az_roles"].get(gid, []))
+        app_grants = apps_by_group.get(gid, [])
+
+        ancestors = ancestor_ids(gid)
+        parent_names = sorted(group_label(p) for p in parents_by_child.get(gid, ()))
+        child_names = sorted(group_label(c) for c in graph["group_member_group"].get(gid, ()))
+        high_value_ancestors = []
+        for anc in sorted(ancestors):
+            anc_reasons = []
+            if group_roles.get(anc) or group_eligible_roles.get(anc) or anc in capable:
+                anc_reasons.append("roles")
+            if apps_by_group.get(anc):
+                anc_reasons.append(f"{len(apps_by_group[anc])} app(s)")
+            if graph["az_roles"].get(anc):
+                anc_reasons.append("Azure RBAC")
+            if anc_reasons:
+                high_value_ancestors.append(f"{group_label(anc)} ({', '.join(anc_reasons)})")
+
+        eff_users = effective["users_by_group"].get(gid, set())
+        eff_sps = effective["sps_by_group"].get(gid, set())
+        eff_devices = effective["devices_by_group"].get(gid, set())
+        priv_member_count = sum(1 for uid in eff_users if uid in priv_user_ids)
+        member_count = len(eff_users) + len(eff_sps) + len(eff_devices)
+
+        owner_sps, owner_users = group_owner_chain(graph, gid)
+        human_owners = sorted(uid for uid in owner_users if uid in graph["user"])
+        non_admin_owners = [uid for uid in human_owners if uid not in admin_user_ids]
+
+        has_direct_or_inherited_access = bool(
+            dir_roles or elig_roles or assignable or gid in capable
+            or app_grants or az_roles or high_value_ancestors
+        )
+
+        # Public M365 group signal: public group with app assignments, Azure RBAC,
+        # roles/capable, dynamic/nested relationships, or privileged/SP members.
+        public_triggered = bool(
+            is_public and (
+                has_direct_or_inherited_access
+                or dynamic or parent_names or child_names
+                or priv_member_count or eff_sps
+            )
+        )
+        # Non-admin-owned group signal: at least one non-admin human owner AND
+        # grants app access, roles, Azure RBAC, or nests into a higher-value group.
+        non_admin_owner_triggered = bool(
+            non_admin_owners and has_direct_or_inherited_access
+        )
+
+        if not public_triggered and not non_admin_owner_triggered:
+            continue
+
+        flags = []
+        if public_triggered:
+            flags.append("Public M365 group" if is_unified else "Public group")
+        if non_admin_owner_triggered:
+            flags.append("Non-admin owner")
+        if dynamic:
+            flags.append("Dynamic")
+        if high_value_ancestors:
+            flags.append("Nested in privileged group")
+        elif parent_names or child_names:
+            flags.append("Nested")
+
+        access_bits = []
+        if dir_roles:
+            access_bits.append("Dir roles: " + ", ".join(sorted({r["name"] for r in dir_roles})))
+        if elig_roles:
+            access_bits.append("Eligible: " + ", ".join(sorted({r["name"] for r in elig_roles})))
+        if assignable and not dir_roles:
+            access_bits.append("Role-assignable")
+        if app_grants:
+            shown = ", ".join(app_grants[:4])
+            if len(app_grants) > 4:
+                shown += f" (+{len(app_grants) - 4})"
+            access_bits.append(f"Apps ({len(app_grants)}): {shown}")
+        if az_roles:
+            az_names = sorted({a["role"] for a in az_roles})
+            access_bits.append("Azure RBAC: " + ", ".join(az_names[:4])
+                               + (f" (+{len(az_names) - 4})" if len(az_names) > 4 else ""))
+        if high_value_ancestors:
+            access_bits.append("Ancestors: " + ", ".join(high_value_ancestors[:3])
+                               + (f" (+{len(high_value_ancestors) - 3})"
+                                  if len(high_value_ancestors) > 3 else ""))
+        if not access_bits and priv_member_count:
+            access_bits.append(f"{priv_member_count} privileged member(s)")
+        if not access_bits and eff_sps:
+            access_bits.append(f"{len(eff_sps)} SP member(s)")
+
+        # Severity calculation
+        role_sevs = [role_rating_severity(r) for r in dir_roles]
+        az_sevs = [a.get("severity") or "Info" for a in az_roles]
+        best_dir = min(role_sevs, key=severity_rank) if role_sevs else "Info"
+        best_az = min(az_sevs, key=severity_rank) if az_sevs else "Info"
+
+        if best_dir == "Critical":
+            severity = "Critical"
+        elif best_dir == "High" or best_az in ("Critical", "High"):
+            severity = "High"
+        elif public_triggered and (app_grants or az_roles or high_value_ancestors or assignable):
+            severity = "High"
+        elif non_admin_owner_triggered and (app_grants or az_roles or high_value_ancestors
+                                            or assignable or elig_roles):
+            severity = "Medium"
+        elif best_dir == "Medium" or best_az == "Medium":
+            severity = "Medium"
+        else:
+            severity = "Low"
+
+        owner_labels = [user_label(uid) for uid in non_admin_owners]
+        if not owner_labels:
+            owner_labels = [user_label(uid) for uid in human_owners]
+
+        f = make_finding(
+            check_id="group_access_exposure", category="groups", severity=severity,
+            title=f"Exposed group: {name}",
+            evidence=" \u00b7 ".join(flags) + (" — " + " \u00b7 ".join(access_bits) if access_bits else ""),
+            remediation="",
+            primary_id=gid,
+            object_ids={},
+            target={"type": "Group", "name": name, "id": gid},
+            status=None,
+        )
+        f["group_id"] = gid
+        f["group_name"] = name
+        f["group_source"] = "AD" if synced else "Cloud"
+        f["group_synced"] = synced
+        f["types"] = types
+        f["visibility"] = visibility
+        f["is_public"] = is_public
+        f["mail"] = rec.get("mailEnabled") in (1, True)
+        f["dynamic"] = dynamic
+        f["assignable"] = assignable
+        f["dir_roles"] = dir_roles
+        f["eligible_roles"] = elig_roles
+        f["dyn_rule"] = rule if dynamic else ""
+        f["member_count"] = member_count
+        f["priv_member_count"] = priv_member_count
+        f["owners"] = [user_label(uid) for uid in human_owners]
+        f["non_admin_owners"] = owner_labels
+        f["exposure_flags"] = flags
+        f["exposure_access"] = " \u00b7 ".join(access_bits)
+        f["app_grants"] = app_grants
+        f["az_roles"] = az_roles
+        findings.append(f)
+
+    findings.sort(key=lambda f: (severity_rank(f["severity"]),
+                                 (f.get("group_name") or "").lower()))
+    return findings

@@ -37,10 +37,26 @@ Checks (config: privileged_roles.json -> "checks"):
   groups                  - full group roster: one row per group with the directory
                             roles it carries, role-capability, dynamic rules, owners,
                             and privileged / SP members
+  group_access_exposure   - Public (self-joinable) M365 groups with access/nesting/
+                            privileged members, plus non-admin-owned groups granting
+                            app access, roles, or nested in higher-value groups
+  devices                 - full device roster with OS/version, join type, compliance/
+                            management posture, last sign-in staleness, and privileged-
+                            user ownership correlation
+  tenant_posture          - tenant default permissions, app consent policy, guest
+                            posture, licensed capabilities (assignedPlans), and
+                            on-premises sync freshness
+  directory_settings      - structured posture findings from DirectorySettings templates
+                            (Group.Unified, Consent Policy, Password Rule Settings)
+  admin_units             - Administrative Units: membership, RMAU status, dynamic rules
+                            with modifiable-attribute analysis, and AU-scoped role holders
   authentication_methods  - authentication methods extracted from collected
                             authentication-method policy configurations
   certificate_auth_users  - users whose authentication-method policy scope
                             allows certificate-based authentication
+  mfa_registrations       - per-user MFA state and registered methods from
+                            AAD Graph strongAuthenticationDetail (AAD Graph
+                            collections only)
   ca_exposure             - Conditional Access policy inventory: states, scopes,
                             conditions and exclusions
   ad_sync_summary         - sync summary card: engine in use (Entra Connect on-prem
@@ -82,6 +98,7 @@ from pathlib import Path
 
 from entra_surface import analysis
 from entra_surface import collect as collect_backend
+from entra_surface import enrich as enrich_backend
 from entra_surface import settings as surface_settings
 from entra_surface.config import (
     AZ_SCOPE_TYPES, DEFAULT_AZURE_CONFIG, DEFAULT_CHECK_CFG, DEFAULT_CONFIG,
@@ -196,13 +213,14 @@ from entra_surface.checks.groups import check_groups
 from entra_surface.checks.users import check_privileged_users
 
 
-CATEGORY_ORDER = ["apps", "users", "ad", "groups", "auth", "configs", "arc"]
+CATEGORY_ORDER = ["apps", "users", "groups", "devices", "auth", "tenant", "configs", "arc"]
 CATEGORY_LABELS = {
     "apps": "Apps / Service principals",
     "users": "Users",
-    "ad": "Active Directory / On-prem",
     "groups": "Groups",
+    "devices": "Devices",
     "auth": "Authentication",
+    "tenant": "Tenant & Settings",
     "configs": "Conditional Access Policies",
     "arc": "Azure Arc",
 }
@@ -502,10 +520,13 @@ def run_checks(graph, config_resources, check_cfg,
             raise
         sys.stdout.write(f" {len(filtered)}\n")
         if filtered:
+            meta = (ctx.get("tenant_posture_meta", {})
+                    if spec["id"] == "tenant_posture"
+                    else ctx.get("ad_realm", {}))
             results.append({"id": spec["id"], "category": spec["category"],
                             "title": spec["title"], "description": spec["description"],
                             "findings": filtered,
-                            "meta": ctx.get("ad_realm", {})})
+                            "meta": meta})
             if spec["id"] == "privileged_users":
                 # Later checks can reuse the user rating without recomputing
                 # the full privilege graph.
@@ -1282,6 +1303,124 @@ def certificate_auth_users_rows_html(findings, q="", sort_key=None, desc=False,
     return out, total
 
 
+# ---- MFA registrations -------------------------------------------------------
+
+def mfa_registrations_search_text(f, ctx=None):
+    return serve_search_text("mfa-registrations-table", f, ctx=ctx)
+
+
+def mfa_registrations_sort_value(f, key, ctx=None):
+    if key == "mfaUser":
+        return (f.get("mfa_user") or "").lower()
+    if key == "mfaUpn":
+        return (f.get("mfa_upn") or "").lower()
+    if key == "mfaState":
+        return (f.get("mfa_state") or "").lower()
+    if key == "mfaMethods":
+        return ", ".join(f.get("mfa_methods") or []).lower()
+    if key == "mfaDefault":
+        return (f.get("mfa_default") or "").lower()
+    if key == "mfaPhone":
+        return (f.get("mfa_phone") or "").lower()
+    if key == "mfaEmail":
+        return (f.get("mfa_email") or "").lower()
+    if key == "mfaApps":
+        return f.get("mfa_apps") or 0
+    if key == "mfaRequirements":
+        return json.dumps(f.get("mfa_requirements") or {}, sort_keys=True,
+                          default=str).lower()
+    if key == "id":
+        return (f.get("primary_id") or "").lower()
+    return 0
+
+
+def mfa_registrations_rows_html(findings, q="", sort_key=None, desc=False,
+                                start=0, stop=None, columns=None, ctx=None):
+    tid = "mfa-registrations-table"
+    spec = table_spec(tid)
+    fields = list(columns) if columns else list(spec["defaults"])
+    selected, total = page_rows(
+        findings, q, sort_key, desc, start, stop,
+        lambda f: serve_search_text(tid, f, ctx=ctx),
+        lambda f, k: mfa_registrations_sort_value(f, k, ctx))
+    out = []
+    for f in selected:
+        uid = f.get("primary_id") or ""
+        r = {"graph": (ctx or {}).get("graph"), "tid": tid, "user_id": uid}
+        tr_attrs = (f'data-profile-id="{esc(uid)}" '
+                    f'data-owner-id="{esc(uid)}"')
+        out.append(row_html(tid, tr_attrs, f"mfa-user-{len(out)}", fields, f, r))
+    return out, total
+
+
+# ---- authentication enrichment ----------------------------------------------
+
+def auth_enrichment_search_text(f, ctx=None):
+    return serve_search_text("auth-enrichment-table", f, ctx=ctx)
+
+
+def auth_enrichment_sort_value(f, key, ctx=None):
+    numeric = {"enrichFido"}
+    if key == "enrichUpn":
+        return (f.get("upn") or "").lower()
+    if key == "enrichUser":
+        return (f.get("display_name") or "").lower()
+    if key == "enrichObjectId":
+        return (f.get("object_id") or "").lower()
+    if key == "enrichType":
+        return (f.get("user_type") or "").lower()
+    if key == "enrichEnabled":
+        return 0 if f.get("account_enabled") else 1
+    if key == "enrichExists":
+        return (f.get("if_exists_label") or "").lower()
+    if key == "enrichThrottle":
+        return (f.get("throttle_label") or "").lower()
+    if key == "enrichPreferred":
+        return (f.get("preferred_label") or "").lower()
+    if key == "enrichPassword":
+        return 0 if f.get("has_password") else 1
+    if key == "enrichNgc":
+        return (f.get("remote_ngc") or "").lower()
+    if key == "enrichFido":
+        return f.get("fido_count") or 0
+    if key == "enrichDomain":
+        return (f.get("domain_type_label") or "").lower()
+    if key == "enrichSso":
+        return 0 if f.get("desktop_sso") else 1
+    if key == "enrichUpnLabel":
+        return (f.get("tenant_user_id_label") or "").lower()
+    if key == "enrichBoilerplate":
+        return (f.get("tenant_boilerplate") or "").lower()
+    if key == "enrichKmsi":
+        return 0 if f.get("kmsi_disabled") else 1
+    if key == "enrichSignup":
+        return 0 if f.get("signup_disallowed") else 1
+    if key == "enrichSource":
+        return (f.get("source") or "").lower()
+    if key == "enrichError":
+        return (f.get("error") or "").lower()
+    return 0
+
+
+def auth_enrichment_rows_html(findings, q="", sort_key=None, desc=False,
+                              start=0, stop=None, columns=None, ctx=None):
+    tid = "auth-enrichment-table"
+    spec = table_spec(tid)
+    fields = list(columns) if columns else list(spec["defaults"])
+    selected, total = page_rows(
+        findings, q, sort_key, desc, start, stop,
+        lambda f: serve_search_text(tid, f, ctx=ctx),
+        lambda f, k: auth_enrichment_sort_value(f, k, ctx))
+    out = []
+    for f in selected:
+        uid = f.get("object_id") or ""
+        r = {"graph": (ctx or {}).get("graph"), "tid": tid, "user_id": uid}
+        tr_attrs = (f'data-owner-id="{esc(uid)}" '
+                    f'data-profile-id="{esc(uid)}"')
+        out.append(row_html(tid, tr_attrs, f"enrich-user-{len(out)}", fields, f, r))
+    return out, total
+
+
 # ---- groups / dynamic rows ---------------------------------------------------
 
 def group_search_text(f, ctx=None):
@@ -1365,6 +1504,379 @@ def dynamic_rows_html(findings, q="", sort_key=None, desc=False, start=0, stop=N
              "tid": tid}
         tr_attrs = f'data-group-id="{esc(f["group_id"])}"'
         out.append(row_html(tid, tr_attrs, key, fields, f, r))
+    return out, total
+
+
+# ---- group exposure rows -----------------------------------------------------
+
+def group_exposure_search_text(f, ctx=None):
+    return serve_search_text("group-exposure-table", f, ctx=ctx)
+
+
+def group_exposure_sort_value(f, key, ctx=None):
+    if key == "severity":
+        return severity_rank(f.get("severity", "Info"))
+    if key == "group":
+        return (f.get("group_name") or "").lower()
+    if key == "grpExpFlags":
+        return ", ".join(f.get("exposure_flags") or []).lower()
+    if key == "grpExpAccess":
+        return (f.get("exposure_access") or "").lower()
+    if key == "grpExpOwners":
+        return ", ".join(f.get("non_admin_owners") or []).lower()
+    if key == "grpMembers":
+        return f.get("member_count", 0)
+    if key == "grpPriv":
+        return f.get("priv_member_count", 0)
+    if key == "grpType":
+        return " ".join(f.get("types", [])).lower()
+    if key == "groupSource":
+        return 0 if (f.get("group_synced") or f.get("group_source") == "AD") else 1
+    if key == "grpRoles":
+        return ", ".join(r["name"] for r in f.get("dir_roles", [])).lower()
+    if key == "dynRule":
+        return (f.get("dyn_rule") or "").lower()
+    if key == "id":
+        return (f.get("group_id") or "").lower()
+    return 0
+
+
+def group_exposure_rows_html(findings, q="", sort_key=None, desc=False, start=0,
+                             stop=None, columns=None, ctx=None):
+    tid = "group-exposure-table"
+    spec = table_spec(tid)
+    fields = list(columns) if columns else list(spec["defaults"])
+    selected, total = page_rows(findings, q, sort_key, desc, start, stop,
+                                lambda f: serve_search_text(tid, f, ctx=ctx),
+                                lambda f, k: group_exposure_sort_value(f, k, ctx))
+    out = []
+    for f in selected:
+        gid = f.get("group_id") or ""
+        r = {"graph": (ctx or {}).get("graph"), "group_id": gid, "tid": tid}
+        tr_attrs = f'data-group-id="{esc(gid)}"'
+        out.append(row_html(tid, tr_attrs, f"grp-exp-{len(out)}", fields, f, r))
+    return out, total
+
+
+# ---- devices rows ------------------------------------------------------------
+
+def device_search_text(f, ctx=None):
+    return serve_search_text("devices-table", f, ctx=ctx)
+
+
+def device_sort_value(f, key, ctx=None):
+    if key == "severity":
+        return severity_rank(f.get("severity", "Info"))
+    if key == "device":
+        return (f.get("device_name") or "").lower()
+    if key == "devOs":
+        return (f.get("dev_os") or "").lower()
+    if key == "devOsVersion":
+        return (f.get("dev_os_version") or "").lower()
+    if key == "devTrust":
+        return (f.get("dev_trust") or "").lower()
+    if key == "devCompliant":
+        v = f.get("dev_compliant")
+        return 0 if v is False else (1 if v is None else 2)
+    if key == "devManaged":
+        v = f.get("dev_managed")
+        return 0 if v is False else (1 if v is None else 2)
+    if key == "devLastLogon":
+        return (f.get("dev_last_logon") or "")
+    if key == "devOwner":
+        owners = f.get("dev_owners") or []
+        return ((owners[0].get("display_name") or owners[0].get("upn") or "").lower()
+                if owners else "")
+    if key == "devOwnerUpn":
+        owners = f.get("dev_owners") or []
+        return ((owners[0].get("upn") or "").lower() if owners else "")
+    if key == "devOwnerPriv":
+        return severity_rank(f.get("dev_owner_max_sev") or "Info")
+    if key == "devTags":
+        return ", ".join(f.get("dev_tags") or []).lower()
+    if key == "devStatus":
+        return 0 if f.get("dev_enabled") else 1
+    if key == "devOwnership":
+        return (f.get("dev_ownership") or "").lower()
+    if key == "devModel":
+        return (f.get("dev_model") or "").lower()
+    if key == "devDomain":
+        return (f.get("dev_domain") or "").lower()
+    if key == "devGroups":
+        return ", ".join(f.get("dev_groups") or []).lower()
+    if key == "id":
+        return (f.get("device_id") or "").lower()
+    return 0
+
+
+def device_rows_html(findings, q="", sort_key=None, desc=False, start=0,
+                     stop=None, columns=None, ctx=None):
+    tid = "devices-table"
+    spec = table_spec(tid)
+    fields = list(columns) if columns else list(spec["defaults"])
+    selected, total = page_rows(findings, q, sort_key, desc, start, stop,
+                                lambda f: serve_search_text(tid, f, ctx=ctx),
+                                lambda f, k: device_sort_value(f, k, ctx))
+    out = []
+    for f in selected:
+        did = f.get("device_id") or ""
+        r = {"graph": (ctx or {}).get("graph"), "tid": tid}
+        tr_attrs = f'data-device-id="{esc(did)}" data-check-id="devices"'
+        out.append(row_html(tid, tr_attrs, f"dev-{len(out)}", fields, f, r))
+    return out, total
+
+
+# ---- tenant posture / directory settings / admin units rows ------------------
+
+def _prefilled_row_html(tid, key, fields, f, drawer_body, r=None):
+    spec = table_spec(tid)
+    extras = {field for field, _family in spec["extras"]}
+    cells = [f'<td class="expand-cell">{EXPAND_BUTTON_HTML}</td>']
+    rctx = r if r is not None else {"tid": tid}
+    for field in fields:
+        inner, value = FIELD_RENDERERS[field](f, rctx)
+        cls = cell_cls(tid, field, field in extras)
+        cls_attr = f' class="{cls}"' if cls else ""
+        cells.append(f'<td{cls_attr} data-field="{field}" '
+                     f'data-value="{esc(value)}">{inner}</td>')
+    drawer = (f'<tr class="drawer" data-detail-for="{key}" '
+              f'data-prefilled="1"><td colspan="{len(fields) + 1}">'
+              f'<div class="drawer-body">{drawer_body}</div></td></tr>')
+    return f'<tr data-detail-key="{key}">{"".join(cells)}</tr>{drawer}'
+
+
+def tenant_posture_search_text(f, ctx=None):
+    return serve_search_text("tenant-posture-table", f, ctx=ctx)
+
+
+def tenant_posture_sort_value(f, key, ctx=None):
+    if key == "severity":
+        return severity_rank(f.get("severity", "Info"))
+    if key == "postureSetting":
+        return (f.get("posture_setting") or "").lower()
+    if key == "postureArea":
+        return (f.get("posture_area") or "").lower()
+    if key == "postureValue":
+        return (f.get("posture_value") or "").lower()
+    if key == "postureDetail":
+        return (f.get("posture_detail") or "").lower()
+    if key == "postureSource":
+        return (f.get("posture_source") or "").lower()
+    return 0
+
+
+def tenant_posture_rows_html(findings, q="", sort_key=None, desc=False, start=0,
+                             stop=None, columns=None, ctx=None):
+    tid = "tenant-posture-table"
+    spec = table_spec(tid)
+    fields = list(columns) if columns else list(spec["defaults"])
+    selected, total = page_rows(findings, q, sort_key, desc, start, stop,
+                                lambda f: serve_search_text(tid, f, ctx=ctx),
+                                lambda f, k: tenant_posture_sort_value(f, k, ctx))
+    out = []
+    for f in selected:
+        key = f"posture-{len(out)}"
+        rows = [
+            ("Setting", esc(f.get("posture_setting") or "")),
+            ("Area", esc(f.get("posture_area") or "")),
+            ("Value", esc(f.get("posture_value") or "")),
+            ("Detail", esc(f.get("posture_notes") or f.get("posture_detail") or "")),
+            ("Source", esc(f.get("posture_source") or "")),
+        ]
+        raw = f.get("posture_raw") or {}
+        raw_html = (f'<div class="detail-section"><h4>Raw value</h4>'
+                    f'<pre>{esc(json.dumps(raw, indent=2, sort_keys=True, default=str))}</pre></div>'
+                    if raw else "")
+        body = ('<table class="kv-table">'
+                + "".join(f"<tr><th>{esc(lbl)}</th><td>{val}</td></tr>" for lbl, val in rows)
+                + "</table>" + raw_html)
+        out.append(_prefilled_row_html(tid, key, fields, f, body))
+    return out, total
+
+
+def tenant_posture_card_html(meta):
+    """Summary card above the tenant posture table (modeled on ad_summary_card)."""
+    if not meta:
+        return ""
+    rows = []
+    caps = meta.get("capabilities") or []
+    if caps:
+        rows.append(f'<tr><th>Capabilities</th><td>{esc(" \u00b7 ".join(caps))}</td></tr>')
+    elif not meta.get("has_authz"):
+        return ""
+    if meta.get("sync_age_label"):
+        note = ' <span class="muted">(stale)</span>' if meta.get("sync_stale") else ""
+        rows.append(f'<tr><th>On-prem sync</th><td>{esc(meta["sync_age_label"])}{note}</td></tr>')
+    elif meta.get("sync_enabled") is False:
+        rows.append('<tr><th>On-prem sync</th><td><span class="muted">Cloud-only</span></td></tr>')
+    highlights = meta.get("highlights") or []
+    if highlights:
+        rows.append(f'<tr><th>Notable settings</th><td>{esc(" \u00b7 ".join(highlights))}</td></tr>')
+    if not rows:
+        return ""
+    return (
+        '<div class="engine-card" style="margin-bottom:14px">'
+        '<table class="kv-table">' + "".join(rows) + "</table>"
+        "</div>"
+    )
+
+
+def directory_settings_search_text(f, ctx=None):
+    return serve_search_text("directory-settings-table", f, ctx=ctx)
+
+
+def directory_settings_sort_value(f, key, ctx=None):
+    if key == "severity":
+        return severity_rank(f.get("severity", "Info"))
+    if key == "dirSettingName":
+        return (f.get("dir_setting_name") or "").lower()
+    if key == "dirSettingHighlights":
+        return (f.get("dir_setting_highlights") or "").lower()
+    if key == "dirSettingSummary":
+        return (f.get("dir_setting_summary") or "").lower()
+    if key == "dirSettingTemplateId":
+        return (f.get("dir_setting_template_id") or "").lower()
+    if key == "id":
+        return (f.get("primary_id") or "").lower()
+    return 0
+
+
+def directory_settings_rows_html(findings, q="", sort_key=None, desc=False, start=0,
+                                 stop=None, columns=None, ctx=None):
+    tid = "directory-settings-table"
+    spec = table_spec(tid)
+    fields = list(columns) if columns else list(spec["defaults"])
+    selected, total = page_rows(findings, q, sort_key, desc, start, stop,
+                                lambda f: serve_search_text(tid, f, ctx=ctx),
+                                lambda f, k: directory_settings_sort_value(f, k, ctx))
+    out = []
+    for f in selected:
+        key = f"dirset-{len(out)}"
+        values = f.get("dir_setting_values") or {}
+        meta_rows = [
+            ("Template", esc(f.get("dir_setting_name") or "")),
+            ("Template ID", f'<span class="mono">{esc(f.get("dir_setting_template_id") or "—")}</span>'),
+            ("Object ID", f'<span class="mono">{esc(f.get("primary_id") or "—")}</span>'),
+            ("Summary", esc(f.get("dir_setting_summary") or "")),
+        ]
+        val_table = (
+            '<div class="detail-section"><h4>Configured values</h4><table class="kv-table">'
+            + "".join(f'<tr><th>{esc(k)}</th><td class="mono">{esc(str(v))}</td></tr>'
+                      for k, v in sorted(values.items()))
+            + "</table></div>"
+            if values else '<p class="muted">No values recorded.</p>'
+        )
+        body = ('<table class="kv-table">'
+                + "".join(f"<tr><th>{esc(lbl)}</th><td>{val}</td></tr>" for lbl, val in meta_rows)
+                + "</table>" + val_table)
+        out.append(_prefilled_row_html(tid, key, fields, f, body))
+    return out, total
+
+
+def admin_units_search_text(f, ctx=None):
+    return serve_search_text("admin-units-table", f, ctx=ctx)
+
+
+def admin_units_sort_value(f, key, ctx=None):
+    if key == "severity":
+        return severity_rank(f.get("severity", "Info"))
+    if key == "auName":
+        return (f.get("au_name") or "").lower()
+    if key == "auRestricted":
+        return 0 if f.get("au_restricted") else 1
+    if key == "auMemType":
+        return (f.get("au_mem_type") or "").lower()
+    if key == "auScopedRoles":
+        return len(f.get("au_scoped_roles") or [])
+    if key == "auMembers":
+        return f.get("au_member_count", 0)
+    if key == "auPrivMembers":
+        return f.get("au_priv_member_count", 0)
+    if key == "auDynMods":
+        return ", ".join(f.get("au_dyn_mods") or []).lower()
+    if key == "auDynRule":
+        return (f.get("au_dyn_rule") or "").lower()
+    if key == "auDynAttrs":
+        return ", ".join(f.get("au_dyn_attrs") or []).lower()
+    if key == "auVisibility":
+        return (f.get("au_visibility") or "").lower()
+    if key == "id":
+        return (f.get("au_id") or "").lower()
+    return 0
+
+
+def admin_units_rows_html(findings, q="", sort_key=None, desc=False, start=0,
+                          stop=None, columns=None, ctx=None):
+    tid = "admin-units-table"
+    spec = table_spec(tid)
+    fields = list(columns) if columns else list(spec["defaults"])
+    selected, total = page_rows(findings, q, sort_key, desc, start, stop,
+                                lambda f: serve_search_text(tid, f, ctx=ctx),
+                                lambda f, k: admin_units_sort_value(f, k, ctx))
+    out = []
+    for f in selected:
+        key = f"au-{len(out)}"
+        summary_rows = [
+            ("Name", esc(f.get("au_name") or "")),
+            ("Object ID", f'<span class="mono">{esc(f.get("au_id") or "")}</span>'),
+            ("Management", "Restricted Management (RMAU)" if f.get("au_restricted") else "Standard"),
+            ("Membership type", esc(f.get("au_mem_type") or "Assigned")),
+            ("Members", f'{f.get("au_user_count", 0)} user(s), '
+                        f'{f.get("au_group_count", 0)} group(s), '
+                        f'{f.get("au_device_count", 0)} device(s) '
+                        f'({f.get("au_priv_member_count", 0)} privileged)'),
+        ]
+        if f.get("au_description"):
+            summary_rows.append(("Description", esc(f["au_description"])))
+        if f.get("au_visibility"):
+            summary_rows.append(("Visibility", esc(f["au_visibility"])))
+        if f.get("au_dyn_rule"):
+            summary_rows.append(("Membership rule", f'<span class="mono">{esc(f["au_dyn_rule"])}</span>'))
+            if f.get("au_dyn_mods"):
+                summary_rows.append(("Rule modifiable by", esc(", ".join(f["au_dyn_mods"]))))
+
+        scoped = f.get("au_scoped_roles") or []
+        if scoped:
+            scoped_rows = "".join(
+                f'<tr><td>{esc(r.get("principal_name") or "")}'
+                f'{" (" + esc(r.get("principal_upn")) + ")" if r.get("principal_upn") and r.get("principal_upn") != r.get("principal_name") else ""}</td>'
+                f'<td>{esc(r.get("principal_type") or "")}</td>'
+                f'<td>{severity_badge(r.get("severity") or "Info")} {esc(r.get("role") or "")}</td>'
+                f'<td>{"PIM eligible" if r.get("eligible") else "Active"}</td></tr>'
+                for r in scoped)
+            scoped_html = (
+                '<div class="detail-section"><h4>AU-scoped role holders</h4>'
+                '<table class="minor-table"><thead><tr>'
+                '<th>Principal</th><th>Type</th><th>Role</th><th>Assignment</th>'
+                f'</tr></thead><tbody>{scoped_rows}</tbody></table></div>')
+        else:
+            scoped_html = '<div class="detail-section"><h4>AU-scoped role holders</h4><p class="muted">None recorded.</p></div>'
+
+        users = f.get("au_users") or []
+        groups = f.get("au_groups") or []
+        devices = f.get("au_devices") or []
+        member_parts = []
+        if users:
+            u_items = "".join(
+                f'<li>{esc(u.get("name") or "")}'
+                f'{" <span class=\"muted\">(" + esc(u.get("upn")) + ")</span>" if u.get("upn") and u.get("upn") != u.get("name") else ""}'
+                f'{" " + severity_badge(u.get("severity")) if u.get("privileged") else ""}</li>'
+                for u in users[:50])
+            more = f'<li class="muted">... and {len(users) - 50} more user(s)</li>' if len(users) > 50 else ""
+            member_parts.append(f'<div class="detail-section"><h4>Users ({len(users)})</h4><ul class="profile-list">{u_items}{more}</ul></div>')
+        if groups:
+            g_items = "".join(f'<li>{esc(g.get("name") or "")}</li>' for g in groups[:50])
+            more = f'<li class="muted">... and {len(groups) - 50} more group(s)</li>' if len(groups) > 50 else ""
+            member_parts.append(f'<div class="detail-section"><h4>Groups ({len(groups)})</h4><ul class="profile-list">{g_items}{more}</ul></div>')
+        if devices:
+            d_items = "".join(f'<li>{esc(d.get("name") or "")}</li>' for d in devices[:50])
+            more = f'<li class="muted">... and {len(devices) - 50} more device(s)</li>' if len(devices) > 50 else ""
+            member_parts.append(f'<div class="detail-section"><h4>Devices ({len(devices)})</h4><ul class="profile-list">{d_items}{more}</ul></div>')
+
+        body = ('<table class="kv-table">'
+                + "".join(f"<tr><th>{esc(lbl)}</th><td>{val}</td></tr>" for lbl, val in summary_rows)
+                + "</table>" + scoped_html + "".join(member_parts))
+        out.append(_prefilled_row_html(tid, key, fields, f, body))
     return out, total
 
 
@@ -1509,6 +2021,19 @@ def render_report(results, tenant_name, db_path, config_path,
     extras_blobs = {}
     catalog_tids = []
 
+    # Enrichment results are served live from the enrichment job state: the
+    # table is always registered so the standard search/sort/pager pipeline
+    # works as soon as a run produces rows.
+    if serve_tables is not None:
+        serve_tables["auth-enrichment-table"] = {
+            "findings_fn": enrich_backend.all_rows,
+            "rows": auth_enrichment_rows_html,
+            "search": lambda f, _tid="auth-enrichment-table": serve_search_text(
+                _tid, f, ctx=col_ctx),
+            "ctx": col_ctx,
+        }
+    catalog_tids.append("auth-enrichment-table")
+
     def register_catalog_table(tid, findings, rows_fn, search_fn=None):
         """Register a catalog-driven table for serving and the column catalog.
         Search text is derived from the same field map as the rendered cells
@@ -1535,7 +2060,7 @@ def render_report(results, tenant_name, db_path, config_path,
             return a.get("scope_mgmt") or "—"
         return "—"
 
-    def azure_roles_section(title, table_id, category, rows):
+    def azure_roles_section(title, table_id, category, rows, tenantview=""):
         if not rows:
             return ""
         spec = table_spec(table_id)
@@ -1572,8 +2097,11 @@ def render_report(results, tenant_name, db_path, config_path,
             extras_blobs[table_id] = blob
         if table_id not in catalog_tids:
             catalog_tids.append(table_id)
+        view_attr = f' data-tenantview="{esc(tenantview)}"' if tenantview else ""
+        view_cls = (' class="hidden"'
+                    if tenantview and tenantview != "main" else "")
         return f"""
-  <section data-category="{esc(category)}">
+  <section data-category="{esc(category)}"{view_attr}{view_cls}>
     <h2>{esc(title)}</h2>
     <div class="table-scroll">
     <table id="{esc(table_id)}" class="findings">
@@ -1640,12 +2168,15 @@ def render_report(results, tenant_name, db_path, config_path,
 """
 
     # ---- generic findings sections ---------------------------------------
-    def generic_section(res):
+    def generic_section(res, tenantview=""):
         tid = f"table-{res['id']}"
         rows_html = catalog_rows(tid, res["findings"], generic_rows_html, generic_search_text)
         pager = serve_pager()
+        view_attr = f' data-tenantview="{esc(tenantview)}"' if tenantview else ""
+        view_cls = (' class="hidden"'
+                    if tenantview and tenantview != "main" else "")
         return f"""
-  <section data-category="{esc(res["category"])}">
+  <section data-category="{esc(res["category"])}"{view_attr}{view_cls}>
     <h2>{esc(res["title"])}</h2>
     <div class="table-scroll">
     <table id="{esc(tid)}" class="findings" data-serve="1">
@@ -1732,6 +2263,25 @@ def render_report(results, tenant_name, db_path, config_path,
   </section>
 """
 
+    # ---- MFA registrations (AAD Graph) ------------------------------------
+    def mfa_registrations_section(res):
+        rows_html = catalog_rows(
+            "mfa-registrations-table", res["findings"],
+            mfa_registrations_rows_html, mfa_registrations_search_text)
+        pager = serve_pager()
+        return f"""
+  <section data-category="auth">
+    <h2>{esc(res["title"])}</h2>
+    <div class="table-scroll">
+    <table id="mfa-registrations-table" class="findings" data-serve="1">
+      {table_head_html("mfa-registrations-table")}
+      <tbody>{rows_html}</tbody>
+    </table>
+    </div>
+    {pager}
+  </section>
+"""
+
     # ---- groups section ----------------------------------------
     def groups_section(res):
         rows_html = catalog_rows("groups-table", res["findings"], group_rows_html,
@@ -1764,6 +2314,93 @@ def render_report(results, tenant_name, db_path, config_path,
     <div class="table-scroll">
     <table id="dynamic-groups-table" class="findings" data-serve="1">
       {table_head_html("dynamic-groups-table")}
+      <tbody>{rows_html}</tbody>
+    </table>
+    </div>
+    {pager}
+  </section>
+"""
+
+    def group_exposure_section(res):
+        rows_html = catalog_rows("group-exposure-table", res["findings"],
+                                 group_exposure_rows_html, group_exposure_search_text)
+        pager = serve_pager()
+        return f"""
+  <section data-category="groups">
+    <h2>{esc(res["title"])}</h2>
+    <div class="table-scroll">
+    <table id="group-exposure-table" class="findings" data-serve="1">
+      {table_head_html("group-exposure-table")}
+      <tbody>{rows_html}</tbody>
+    </table>
+    </div>
+    {pager}
+  </section>
+"""
+
+    def devices_section(res):
+        rows_html = catalog_rows("devices-table", res["findings"],
+                                 device_rows_html, device_search_text)
+        pager = serve_pager()
+        return f"""
+  <section data-category="devices">
+    <h2>{esc(res["title"])}</h2>
+    <div class="table-scroll">
+    <table id="devices-table" class="findings" data-serve="1">
+      {table_head_html("devices-table")}
+      <tbody>{rows_html}</tbody>
+    </table>
+    </div>
+    {pager}
+  </section>
+"""
+
+    def tenant_posture_section(res):
+        card_html = tenant_posture_card_html(res.get("meta") or {})
+        rows_html = catalog_rows("tenant-posture-table", res["findings"],
+                                 tenant_posture_rows_html, tenant_posture_search_text)
+        pager = serve_pager()
+        return f"""
+  <section data-category="tenant" data-tenantview="main">
+    <h2>{esc(res["title"])}</h2>
+    {card_html}
+    <div class="table-scroll">
+    <table id="tenant-posture-table" class="findings" data-serve="1">
+      {table_head_html("tenant-posture-table")}
+      <tbody>{rows_html}</tbody>
+    </table>
+    </div>
+    {pager}
+  </section>
+"""
+
+    def directory_settings_section(res):
+        rows_html = catalog_rows("directory-settings-table", res["findings"],
+                                 directory_settings_rows_html, directory_settings_search_text)
+        pager = serve_pager()
+        return f"""
+  <section data-category="tenant" data-tenantview="main">
+    <h2>{esc(res["title"])}</h2>
+    <div class="table-scroll">
+    <table id="directory-settings-table" class="findings" data-serve="1">
+      {table_head_html("directory-settings-table")}
+      <tbody>{rows_html}</tbody>
+    </table>
+    </div>
+    {pager}
+  </section>
+"""
+
+    def admin_units_section(res):
+        rows_html = catalog_rows("admin-units-table", res["findings"],
+                                 admin_units_rows_html, admin_units_search_text)
+        pager = serve_pager()
+        return f"""
+  <section data-category="tenant" data-tenantview="main">
+    <h2>{esc(res["title"])}</h2>
+    <div class="table-scroll">
+    <table id="admin-units-table" class="findings" data-serve="1">
+      {table_head_html("admin-units-table")}
       <tbody>{rows_html}</tbody>
     </table>
     </div>
@@ -1842,14 +2479,52 @@ def render_report(results, tenant_name, db_path, config_path,
   </section>
 """
 
-    # ---- ad_sync_engine assessment card --------------------------------------
-    def ad_summary_card(res):
+    # ---- ad_sync_engine assessment cards -------------------------------------
+    def ad_settings_card(res):
+        """Tenant-level directory sync settings (shown under Tenant & Settings)."""
         f = res["findings"][0]
         verdict = f.get("verdict") or "Undetermined"
-        hosts = f.get("connector_host") or []
         wb = f.get("writeback") or {}
         auth = f.get("auth_mode") or {}
         sso = f.get("desktop_sso") or {}
+
+        rows = []
+        rows.append(f"<tr><th>Engine</th><td><b>{esc(verdict)}</b></td></tr>")
+        if auth.get("mode"):
+            detail = auth.get("detail") or ""
+            note = ""
+            if detail:
+                note = detail if detail.startswith("(") else f"({detail})"
+            rows.append(f'<tr><th>Authentication</th><td><b>{esc(auth["mode"])}</b>'
+                        + (f' <span class="muted">{esc(note)}</span>'
+                           if note else "") + "</td></tr>")
+        if wb.get("count"):
+            detail = f"Enabled \u2014 {wb['count']} role assignment(s) on {', '.join(wb['resources'])}"
+            rows.append(f"<tr><th>Password writeback</th><td>{esc(detail)}</td></tr>")
+        else:
+            rows.append('<tr><th>Password writeback</th><td><span class="muted">Not observed</span></td></tr>')
+        if sso.get("enabled"):
+            bits = [" \u00b7 ".join(sso.get("domains") or ["unknown realm"])]
+            if sso.get("spns"):
+                bits.append("new SPNs auto-added")
+            rows.append(f"<tr><th>Desktop SSO</th><td>{esc(bits[0])}"
+                        + (f' <span class="muted">({esc(bits[1])})</span>'
+                           if len(bits) > 1 else "") + "</td></tr>")
+        else:
+            rows.append('<tr><th>Desktop SSO</th><td><span class="muted">Not observed</span></td></tr>')
+        return f"""
+  <section data-category="tenant" data-tenantview="main">
+    <h2>Directory sync</h2>
+    <div class="engine-card">
+      <table class="kv-table">{''.join(rows)}</table>
+    </div>
+  </section>
+"""
+
+    def ad_summary_card(res):
+        """AD-specific sync details (shown under Tenant & Settings → Active Directory)."""
+        f = res["findings"][0]
+        hosts = f.get("connector_host") or []
         indicators = {i["label"]: i for i in (f.get("indicators") or [])}
 
         def v(label):
@@ -1857,22 +2532,10 @@ def render_report(results, tenant_name, db_path, config_path,
             return i["detail"] if i else ""
 
         rows = []
-        rows.append(f"<tr><th>Engine</th><td><b>{esc(verdict)}</b></td></tr>")
-        if auth.get("mode"):
-            rows.append(f'<tr><th>Authentication</th><td><b>{esc(auth["mode"])}</b>'
-                        + (f' <span class="muted">({esc(auth["detail"])})</span>'
-                           if auth.get("detail") else "") + "</td></tr>")
         if hosts:
             rows.append(f'<tr><th>Connector host</th><td class="mono">{esc(", ".join(hosts))}</td></tr>')
-        if wb.get("count"):
-            detail = f"Enabled \u2014 {wb['count']} role assignment(s) on {', '.join(wb['resources'])}"
-            rows.append(f"<tr><th>Password writeback</th><td>{esc(detail)}</td></tr>")
-        if sso.get("enabled"):
-            bits = [" \u00b7 ".join(sso.get("domains") or ["unknown realm"])]
-            if sso.get("spns"):
-                bits.append("new SPNs auto-added")
-            rows.append(f"<tr><th>Desktop SSO</th><td>{esc(bits[0])}"
-                        + (f' <span class="muted">({esc(bits[1])})</span>' if len(bits) > 1 else "") + "</td></tr>")
+        else:
+            rows.append('<tr><th>Connector host</th><td><span class="muted">Not observed</span></td></tr>')
         if f.get("sync_count"):
             imm = f.get("immutable_count", 0)
             if imm >= f["sync_count"]:
@@ -1880,9 +2543,13 @@ def render_report(results, tenant_name, db_path, config_path,
             else:
                 label = f"{f['sync_count']} users ({imm} with immutableId)"
             rows.append(f"<tr><th>Synced users</th><td>{esc(label)}</td></tr>")
+        else:
+            rows.append('<tr><th>Synced users</th><td><span class="muted">No dir-synced users</span></td></tr>')
         adsync = v("ADSync* system groups")
         if adsync and not adsync.startswith("none"):
             rows.append(f"<tr><th>Sync groups</th><td>{esc(adsync)}</td></tr>")
+        else:
+            rows.append('<tr><th>Sync groups</th><td><span class="muted">None observed</span></td></tr>')
         sps = []
         conn = v("Entra Connect connector app")
         if conn and not conn.startswith("none"):
@@ -1894,10 +2561,11 @@ def render_report(results, tenant_name, db_path, config_path,
             sps.append("Office365DirectorySynchronizationService")
         if sps:
             rows.append(f'<tr><th>Sync service principals</th><td>{esc(" \u00b7 ".join(sorted(set(sps))))}</td></tr>')
-
+        else:
+            rows.append('<tr><th>Sync service principals</th><td><span class="muted">None observed</span></td></tr>')
         return f"""
-  <section data-category="ad">
-    <h2>{esc(res["title"])} {severity_badge(f["severity"])}</h2>
+  <section data-category="tenant" data-tenantview="ad" class="hidden">
+    <h2>Sync details</h2>
     <div class="engine-card">
       <table class="kv-table">{''.join(rows)}</table>
     </div>
@@ -1912,7 +2580,7 @@ def render_report(results, tenant_name, db_path, config_path,
                                ad_search_text)
         pager = serve_pager()
         return f"""
-  <section data-category="ad">
+  <section data-category="tenant" data-tenantview="ad" class="hidden">
     <h2>{esc(res["title"])}</h2>
     {realm_html}
     <div class="table-scroll">
@@ -1956,12 +2624,13 @@ def render_report(results, tenant_name, db_path, config_path,
         synced = {uid: roles for uid, roles in _az_map("az_user_roles").items()
                   if (_az_map("user").get(uid) or {}).get("dirSyncEnabled") in (1, True)}
         return azure_roles_section(
-            "Azure Roles (synced users)", "azure-roles-ad", "ad",
+            "Azure Roles (synced users)", "azure-roles-ad", "tenant",
             az_rows_for(synced, "user",
                         lambda uid: (lambda u: ((u.get("userPrincipalName")
                                                  or u.get("displayName") or uid)
                                                 if u else None))(
-                            _az_map("user").get(uid))))
+                            _az_map("user").get(uid))),
+            tenantview="ad")
 
     sections_html = []
     azure_rendered = set()
@@ -2013,6 +2682,8 @@ def render_report(results, tenant_name, db_path, config_path,
             sections_html.append(authentication_methods_section(res))
         elif res["id"] == "certificate_auth_users":
             sections_html.append(certificate_auth_users_section(res))
+        elif res["id"] == "mfa_registrations":
+            sections_html.append(mfa_registrations_section(res))
         elif res["id"] == "app_inventory":
             sections_html.append(app_inventory_section(res))
         elif res["id"] == "privileged_users":
@@ -2024,6 +2695,16 @@ def render_report(results, tenant_name, db_path, config_path,
             dyn_html = dynamic_groups_table(res)
             if dyn_html:
                 sections_html.append(dyn_html)
+        elif res["id"] == "group_access_exposure":
+            sections_html.append(group_exposure_section(res))
+        elif res["id"] == "devices":
+            sections_html.append(devices_section(res))
+        elif res["id"] == "tenant_posture":
+            sections_html.append(tenant_posture_section(res))
+        elif res["id"] == "directory_settings":
+            sections_html.append(directory_settings_section(res))
+        elif res["id"] == "admin_units":
+            sections_html.append(admin_units_section(res))
         elif res["id"] == "ca_exposure":
             sections_html.append("""
   <section data-category="configs" class="ca-view-tabs-section">
@@ -2119,10 +2800,21 @@ def render_report(results, tenant_name, db_path, config_path,
   </section>
 """)
         elif res["id"] == "ad_sync_summary":
-            sections_html.append(ad_summary_card(res))
+            settings_html = ad_settings_card(res)
+            if settings_html:
+                insert_at = next(
+                    (index for index, section in enumerate(sections_html)
+                     if 'data-category="tenant"' in section),
+                    len(sections_html))
+                sections_html.insert(insert_at, settings_html)
+            details_html = ad_summary_card(res)
+            if details_html:
+                sections_html.append(details_html)
         elif res["id"] == "ad_sync_users":
             sections_html.append(ad_users_section(res))
             append_azure("azure-roles-ad", azure_ad_section)
+        elif res["id"] == "ad_sync_infra":
+            sections_html.append(generic_section(res, tenantview="ad"))
         elif res["id"] == "azure_arc_machines":
             sections_html.append(arc_section(res, "arc-machines-table"))
         elif res["id"] == "azure_arc_sps":
@@ -2139,6 +2831,40 @@ def render_report(results, tenant_name, db_path, config_path,
     append_azure("azure-roles-groups", azure_groups_section)
     append_azure("azure-roles-users", azure_users_section)
     append_azure("azure-roles-ad", azure_ad_section)
+
+    # ---- Tenant & Settings sub-tabs (settings / Active Directory) ---------
+    tenant_indices = [index for index, section in enumerate(sections_html)
+                      if 'data-category="tenant"' in section]
+    if tenant_indices:
+        insert_at = tenant_indices[0]
+        has_main_tenant = any(
+            re.search(r'<section[^>]*data-category="tenant"[^>]*data-tenantview="main"',
+                      section)
+            for section in sections_html)
+        has_ad_tenant = any(
+            re.search(r'<section[^>]*data-category="tenant"[^>]*data-tenantview="ad"',
+                      section)
+            for section in sections_html)
+        if not has_main_tenant:
+            sections_html.insert(
+                insert_at,
+                '  <section data-category="tenant" data-tenantview="main">\n'
+                '    <p class="muted">No tenant settings were captured in this database.</p>\n'
+                '  </section>\n')
+        sections_html.insert(insert_at, """
+  <section data-category="tenant" class="tenant-view-tabs-section">
+    <div class="drawer-tabs" id="tenant-view-tabs">
+      <button type="button" class="drawer-tab active" data-tenantview="main">Tenant &amp; Settings</button>
+      <button type="button" class="drawer-tab" data-tenantview="ad">Active Directory</button>
+    </div>
+  </section>
+""")
+        if not has_ad_tenant:
+            sections_html.append(
+                '  <section data-category="tenant" data-tenantview="ad" class="hidden">\n'
+                '    <p class="muted">No Active Directory / on-prem data was captured '
+                'in this database.</p>\n'
+                '  </section>\n')
 
     # ---- changes since the last analysis (diff against the cache) ---------
     if diff_entries:
@@ -2160,6 +2886,8 @@ def render_report(results, tenant_name, db_path, config_path,
             }[e["kind"]]
             target = ((t.get("name") or f.get("user_display") or f.get("display_name")
                        or f.get("group_name") or f.get("policy_name")
+                       or f.get("device_name") or f.get("au_name")
+                       or f.get("posture_setting") or f.get("dir_setting_name")
                        or f.get("machine_name") or f.get("arc_principal")
                        or f.get("arc_provider") or f.get("title")
                        or f.get("primary_id") or ""))
@@ -2186,6 +2914,26 @@ def render_report(results, tenant_name, db_path, config_path,
   </section>
 """
         sections_html.insert(0, changes_html)
+
+    if db_path is not None:
+        auth_indices = [index for index, section in enumerate(sections_html)
+                        if 'data-category="auth"' in section]
+        insert_at = auth_indices[-1] + 1 if auth_indices else len(sections_html)
+        sections_html.insert(insert_at, f"""
+  <section data-category="auth">
+    <h2>Authentication enrichment</h2>
+    <p class="muted">Run enrichment from Collect &rarr; Enrich Authentication.
+      Results use the standard search, sort, and column controls.</p>
+    <div class="table-scroll">
+    <table id="auth-enrichment-table" class="findings" data-serve="1">
+      {table_head_html("auth-enrichment-table")}
+      <tbody></tbody>
+    </table>
+    </div>
+    {serve_pager()}
+  </section>
+""")
+
     # directory role -> service principals holding it (drilldown 'Applications' tab);
     # small index, embedded in serve mode too
     role_apps_json = json.dumps(
@@ -2213,8 +2961,18 @@ def render_report(results, tenant_name, db_path, config_path,
         "arcresourceid", "pwlastset", "pwexpiry",
         "authmethod", "authstate", "authscope", "authregistration", "authsource",
         "authusertype", "authcbascope", "authcbamode", "authcbabindings", "authid",
+        "mfaupn", "mfastate", "mfamethods", "mfadefault", "mfaemail",
+        "enrichupn", "enrichuser", "enrichexists", "enrichpreferred",
+        "enrichdomain", "enrichsource",
         "azapp", "azgroup", "azuser", "azsproles", "azroles", "azusrroles",
         "azscopetype", "azsub", "azrg", "azprovider", "azresource",
+        "grpexpflags", "grpexpowners",
+        "device", "devos", "devtrust", "devcompliant", "devmanaged",
+        "devowner", "devownerupn", "devownerpriv", "devtags", "devstatus",
+        "devownership", "devdomain",
+        "posturesetting", "posturearea", "posturevalue", "posturesource",
+        "dirsettingname",
+        "auname", "aurestricted", "aumemtype", "auscopedroles", "audynmods", "audynattrs",
     }
     suggest_data = {}
 
@@ -2240,6 +2998,12 @@ def render_report(results, tenant_name, db_path, config_path,
                     if k.lower() in SUGGEST_VALUE_FIELDS:
                         for item in v.split(","):
                             _suggest_add(k.lower(), item)
+    for row in enrich_backend.all_rows(200):
+        for k, v in serve_field_map("auth-enrichment-table", row,
+                                    ctx=col_ctx).items():
+            if k.lower() in SUGGEST_VALUE_FIELDS:
+                for item in v.split(","):
+                    _suggest_add(k.lower(), item)
     for sev in SEVERITY_ORDER:
         _suggest_add("severity", sev)
     for spec in CHECK_SPECS:
@@ -2250,10 +3014,14 @@ def render_report(results, tenant_name, db_path, config_path,
     tabs_html = ['<button type="button" class="tab-btn active" data-category="all">All</button>']
     for cat in CATEGORY_ORDER:
         count = category_counts.get(cat, 0)
-        if count:
+        # Authentication always has the enrichment section when a database is
+        # loaded, even if the auth checks produced no findings.
+        if count or (cat == "auth" and db_path is not None):
+            count_html = (
+                f' <span class="tab-count">{count}</span>' if count else '')
             tabs_html.append(
                 f'<button type="button" class="tab-btn" data-category="{cat}">'
-                f'{esc(CATEGORY_LABELS.get(cat, cat))} <span class="tab-count">{count}</span></button>')
+                f'{esc(CATEGORY_LABELS.get(cat, cat))}{count_html}</button>')
     if db_path is not None:
         tabs_html.append(
             '<button type="button" class="tab-btn reanalyze-btn" id="reanalyze-btn">'
@@ -2763,6 +3531,13 @@ def run_runtime_analysis(db_path, use_cache=True):
     finally:
         conn.close()
 
+    # Make persisted authentication-enrichment rows available to the
+    # Authentication tab when this database is loaded.
+    try:
+        enrich_backend.load(db_path)
+    except Exception:
+        pass
+
     cached = load_cache(cache_path) if use_cache else None
     cache_hit = bool(use_cache and cache_fresh(cached, fingerprint))
 
@@ -3044,6 +3819,39 @@ class AuditServeHandler(http.server.BaseHTTPRequestHandler):
                 self._send(json.dumps(collect_backend.get_status(),
                                       default=str).encode("utf-8"),
                            "application/json; charset=utf-8")
+            elif path == "/api/enrich/defaults":
+                self._send(json.dumps(enrich_backend.defaults(), default=str).encode("utf-8"),
+                           "application/json; charset=utf-8",
+                           headers={"Cache-Control": "no-store"})
+            elif path == "/api/enrich/status":
+                self._send(json.dumps(enrich_backend.get_status(), default=str).encode("utf-8"),
+                           "application/json; charset=utf-8",
+                           headers={"Cache-Control": "no-store"})
+            elif path == "/api/enrich/results":
+                def _enrich_int(name, default):
+                    try:
+                        return int((qs.get(name) or [default])[0])
+                    except (TypeError, ValueError):
+                        return default
+                data = enrich_backend.get_results(
+                    (qs.get("q") or [""])[0],
+                    _enrich_int("start", 0),
+                    _enrich_int("stop", 100),
+                    (qs.get("sort") or [""])[0],
+                    ((qs.get("dir") or ["asc"])[0]).lower() == "desc")
+                self._send(json.dumps(data, default=str).encode("utf-8"),
+                           "application/json; charset=utf-8",
+                           headers={"Cache-Control": "no-store"})
+            elif path == "/api/enrich/csv":
+                body = enrich_backend.csv_text(
+                    (qs.get("q") or [""])[0],
+                    (qs.get("sort") or [""])[0],
+                    ((qs.get("dir") or ["asc"])[0]).lower() == "desc",
+                ).encode("utf-8")
+                self._send(body, "text/csv; charset=utf-8", headers={
+                    "Content-Disposition": 'attachment; filename="auth-enrichment.csv"',
+                    "Cache-Control": "no-store",
+                })
             elif path == "/api/settings":
                 self._send(json.dumps(surface_settings.load_settings()).encode("utf-8"),
                            "application/json; charset=utf-8",
@@ -3395,6 +4203,46 @@ class AuditServeHandler(http.server.BaseHTTPRequestHandler):
                 self._send(json.dumps(state).encode("utf-8"),
                            "application/json; charset=utf-8")
                 return
+            if parsed.path == "/api/enrich/start":
+                payload = {}
+                try:
+                    length = int(self.headers.get("Content-Length") or 0)
+                    if length:
+                        payload = json.loads(self.rfile.read(length) or b"{}") or {}
+                except (ValueError, json.JSONDecodeError):
+                    payload = {}
+
+                def _enrich_flag(name, default=False):
+                    value = payload.get(name, default)
+                    if isinstance(value, bool):
+                        return value
+                    return str(value).strip().lower() in (
+                        "1", "true", "yes", "on")
+
+                try:
+                    state = enrich_backend.start(
+                        db_path=payload.get("db") or "",
+                        scope=payload.get("scope") or "all",
+                        users=payload.get("users") or "",
+                        delay=payload.get("delay", 1),
+                        skip_ngc=_enrich_flag("skip_ngc", True),
+                        graph_self=_enrich_flag("graph_self", True))
+                except ValueError as exc:
+                    self._send(json.dumps({"error": str(exc)}).encode("utf-8"),
+                               "application/json; charset=utf-8", 400)
+                    return
+                except RuntimeError as exc:
+                    code = 409 if "already running" in str(exc) else 500
+                    self._send(json.dumps({"error": str(exc)}).encode("utf-8"),
+                               "application/json; charset=utf-8", code)
+                    return
+                self._send(json.dumps(state, default=str).encode("utf-8"),
+                           "application/json; charset=utf-8")
+                return
+            if parsed.path == "/api/enrich/stop":
+                self._send(json.dumps(enrich_backend.stop(), default=str).encode("utf-8"),
+                           "application/json; charset=utf-8")
+                return
             if parsed.path == "/api/ca-analysis":
                 payload = {}
                 try:
@@ -3651,6 +4499,11 @@ def main():
         }
         # the cache is written after the server starts accepting connections
         # (see start_serve(after_start=...) below)
+
+    try:
+        enrich_backend.load(db_path)
+    except Exception:
+        pass
 
     serve_tables = {}
     report_html = timed("render_report",

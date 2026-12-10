@@ -12,6 +12,9 @@ ADV_LIST_FIELDS = {
     "roles", "eligible", "grproles", "grptype", "dynmods", "dynattrs",
     "azroles", "azusrroles", "azsproles", "adtags", "appdirroles",
     "polapps", "polcontrols", "arcazroles",
+    "grpexpflags", "grpexpowners",
+    "devtags", "devgroups", "devowner", "devownerupn",
+    "auscopedroles", "audynmods", "audynattrs",
     # serve-side owned-table rows merge all owners into one map
     "owner", "ownerupn", "ownerstatus",
 }
@@ -33,9 +36,9 @@ ADV_COLUMN_ALIASES = {
     "privapps": ["privapps"], "capablegrp": ["capgroups"], "capgroups": ["capgroups"],
     "groupsowned": ["grpowned"], "grpowned": ["grpowned"], "caexcl": ["caexcl"],
     "accountsource": ["hybrid"], "hybrid": ["hybrid"],
-    "status": ["userstatus", "status", "spstatus", "ownerstatus", "adstatus"],
+    "status": ["userstatus", "status", "spstatus", "ownerstatus", "adstatus", "devstatus"],
     "userstatus": ["userstatus"], "spstatus": ["spstatus"],
-    "ownerstatus": ["ownerstatus"], "adstatus": ["adstatus"],
+    "ownerstatus": ["ownerstatus"], "adstatus": ["adstatus"], "devstatus": ["devstatus"],
     "ownersource": ["ownersource"], "owneraddn": ["owneraddn"],
     "ownersid": ["owneradsid"], "owneradsid": ["owneradsid"],
     "ownerimmutableid": ["ownerimmutableid"],

@@ -5,11 +5,13 @@ from the entity graph. Shared by the HTTP endpoints.
 """
 from __future__ import annotations
 
+import sqlite3
 from collections import defaultdict
 
 from .graph import (
-    app_owner_chain, chunked, compute_effective_group_membership, fetch_by_ids,
-    group_parents_index, json_list, json_safe_value, sp_owner_details,
+    SQLITE_IN_CHUNK, app_owner_chain, chunked,
+    compute_effective_group_membership, fetch_by_ids, group_parents_index,
+    json_list, json_safe_value, sp_owner_details,
 )
 from .roles import (
     compute_group_eligible_roles, compute_group_roles, make_sp_dir_resolver,

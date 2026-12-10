@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 
 from ..findings import make_finding
-from ..graph import compute_effective_group_membership
+from ..graph import compute_effective_group_membership, json_safe_value
 from ..policy import policy_detail_inner
 
 
@@ -527,4 +527,138 @@ def check_authentication_methods(ctx):
         findings.append(f)
     findings.sort(key=lambda f: (f.get("auth_method_order", 999),
                                  (f["auth_method_label"] or "").lower()))
+    return findings
+
+
+# ---------------------------------------------------------------------------
+# Per-user MFA registrations (AAD Graph strongAuthenticationDetail)
+# ---------------------------------------------------------------------------
+
+def _mfa_detail_summary(detail):
+    """Normalize ROADrecon/AAD Graph ``strongAuthenticationDetail``.
+
+    Shape (AAD Graph / provisioning API):
+      {requirements: {state, relyingParty, rememberDevicesNotIssuedBefore},
+       verificationDetail: {phoneNumber, alternativePhoneNumber, email},
+       phoneAppDetails: [...],
+       methods: [{isDefault, methodType}, ...]}
+    Returns None when no recognizable MFA detail is present.
+    """
+    if not isinstance(detail, dict) or not detail:
+        return None
+    requirements = (detail.get("requirements")
+                    or detail.get("Requirements") or {})
+    state = ""
+    relying_party = ""
+    remember_before = ""
+    if isinstance(requirements, dict):
+        state = str(requirements.get("state") or requirements.get("State") or "")
+        relying_party = str(requirements.get("relyingParty")
+                            or requirements.get("RelyingParty") or "")
+        remember_before = str(
+            requirements.get("rememberDevicesNotIssuedBefore")
+            or requirements.get("RememberDevicesNotIssuedBefore") or "")
+    elif isinstance(requirements, list) and requirements:
+        first = requirements[0] if isinstance(requirements[0], dict) else {}
+        state = str(first.get("state") or first.get("State") or "")
+
+    raw_methods = detail.get("methods") or detail.get("Methods") or []
+    method_labels = []
+    default_method = ""
+    for method in raw_methods if isinstance(raw_methods, list) else ():
+        if not isinstance(method, dict):
+            continue
+        label = (method.get("methodType") or method.get("MethodType")
+                 or method.get("type") or method.get("Type") or "")
+        if not label:
+            continue
+        label = str(label)
+        method_labels.append(label)
+        is_default = (method.get("isDefault") if "isDefault" in method
+                      else method.get("IsDefault"))
+        if str(is_default).strip().lower() in ("true", "1"):
+            default_method = label
+
+    verification = (detail.get("verificationDetail")
+                    or detail.get("VerificationDetail") or {})
+    phone = ""
+    email = ""
+    if isinstance(verification, dict):
+        phone = str(verification.get("phoneNumber")
+                    or verification.get("PhoneNumber") or "")
+        email = str(verification.get("email")
+                    or verification.get("Email") or "")
+
+    apps = detail.get("phoneAppDetails") or detail.get("PhoneAppDetails") or []
+    app_count = len(apps) if isinstance(apps, list) else 0
+
+    if not (state or method_labels or phone or email or app_count):
+        return None
+    return {
+        "state": state or "Unknown",
+        "methods": sorted(set(method_labels)),
+        "default": default_method,
+        "phone": phone,
+        "email": email,
+        "apps": app_count,
+        "relying_party": relying_party,
+        "remember_before": remember_before,
+        "requirements": requirements,
+    }
+
+
+def check_mfa_registrations(ctx):
+    """Per-user MFA registration state from AAD Graph ``strongAuthenticationDetail``.
+
+    Only AAD Graph collections (roadrecon / AADInternals) populate this field;
+    Microsoft Graph collectors leave it empty, so the table simply does not
+    render for those databases. This is inventory context, not a scored finding.
+    """
+    graph = ctx["graph"]
+    findings = []
+    for uid, user in (graph.get("user") or {}).items():
+        detail = json_safe_value(user.get("strongAuthenticationDetail"))
+        parsed = _mfa_detail_summary(detail)
+        if not parsed:
+            continue
+        upn = user.get("userPrincipalName") or ""
+        display = user.get("displayName") or upn or uid
+        methods = parsed["methods"]
+        state = parsed["state"]
+        enabled = str(state).lower() in ("enabled", "enforced")
+        bits = [f"state {state}"]
+        if methods:
+            bits.append("methods: " + ", ".join(methods))
+        else:
+            bits.append("methods: none recorded")
+        if parsed["default"]:
+            bits.append("default " + parsed["default"])
+        if parsed["phone"]:
+            bits.append("phone " + parsed["phone"])
+        if parsed["email"]:
+            bits.append("email " + parsed["email"])
+        if parsed["apps"]:
+            bits.append(f"{parsed['apps']} authenticator app(s)")
+        f = make_finding(
+            check_id="mfa_registrations", category="auth", severity="Info",
+            title=f"MFA registration: {upn or display}",
+            evidence=" \u00b7 ".join(bits),
+            remediation="",
+            primary_id=uid,
+            object_ids={"user": {uid}},
+            target={"type": "User", "name": display, "id": uid},
+            status={"label": "Enabled" if enabled else "Disabled", "enabled": enabled},
+        )
+        f["mfa_user"] = display
+        f["mfa_upn"] = upn
+        f["mfa_state"] = state
+        f["mfa_methods"] = methods
+        f["mfa_default"] = parsed["default"]
+        f["mfa_phone"] = parsed["phone"]
+        f["mfa_email"] = parsed["email"]
+        f["mfa_apps"] = parsed["apps"]
+        f["mfa_requirements"] = parsed["requirements"]
+        findings.append(f)
+    findings.sort(key=lambda f: ((f.get("mfa_upn") or "").lower(),
+                                 f.get("primary_id") or ""))
     return findings

@@ -12,9 +12,16 @@ from .apps import (
 from .arc import (
     check_azure_arc_machines, check_azure_arc_providers, check_azure_arc_sps,
 )
-from .auth import check_authentication_methods, check_certificate_auth_users
+from .auth import (
+    check_authentication_methods, check_certificate_auth_users,
+    check_mfa_registrations,
+)
 from .ca import check_ca_exposure
-from .groups import check_groups
+from .devices import check_devices
+from .groups import check_group_access_exposure, check_groups
+from .tenant import (
+    check_admin_units, check_directory_settings, check_tenant_posture,
+)
 from .users import check_privileged_users
 
 
@@ -105,6 +112,51 @@ CHECK_SPECS = [
         "run": check_groups,
     },
     {
+        "id": "group_access_exposure",
+        "category": "groups",
+        "title": "Public & non-admin-owned groups",
+        "description": ("Public (self-joinable) M365 groups with app assignments, Azure RBAC "
+                        "roles, nesting/dynamic rules, or privileged members, plus groups owned "
+                        "by non-admin users that grant app access, roles, or sit nested under "
+                        "higher-value groups."),
+        "run": check_group_access_exposure,
+    },
+    {
+        "id": "devices",
+        "category": "devices",
+        "title": "Devices",
+        "description": ("Device inventory with OS/version, join type, compliance and management "
+                        "posture, last sign-in staleness, and privileged-user ownership "
+                        "correlation."),
+        "run": check_devices,
+    },
+    {
+        "id": "tenant_posture",
+        "category": "tenant",
+        "title": "Tenant default posture & member capabilities",
+        "description": ("Default user permissions, app consent policy, guest access posture, "
+                        "licensed capabilities from assignedPlans, and on-premises sync "
+                        "freshness."),
+        "run": check_tenant_posture,
+    },
+    {
+        "id": "directory_settings",
+        "category": "tenant",
+        "title": "Directory & group settings",
+        "description": ("Structured posture findings from DirectorySettings templates "
+                        "(Group.Unified, Consent Policy Settings, Password Rule Settings)."),
+        "run": check_directory_settings,
+    },
+    {
+        "id": "admin_units",
+        "category": "tenant",
+        "title": "Administrative Units & scoped boundaries",
+        "description": ("Administrative Units: membership counts, Restricted Management (RMAU) "
+                        "state, dynamic membership rules with modifiable-attribute analysis, "
+                        "and AU-scoped directory role holders."),
+        "run": check_admin_units,
+    },
+    {
         "id": "authentication_methods",
         "category": "auth",
         "title": "Authentication methods",
@@ -119,6 +171,15 @@ CHECK_SPECS = [
         "run": check_certificate_auth_users,
     },
     {
+        "id": "mfa_registrations",
+        "category": "auth",
+        "title": "MFA registrations (AAD Graph)",
+        "description": ("Per-user MFA state, registered methods, default method, phone/email, "
+                        "and authenticator app count from AAD Graph strongAuthenticationDetail. "
+                        "Present only for AAD Graph collections."),
+        "run": check_mfa_registrations,
+    },
+    {
         "id": "ca_exposure",
         "category": "configs",
         "title": "Conditional Access policy exposure",
@@ -129,14 +190,14 @@ CHECK_SPECS = [
     },
     {
         "id": "ad_sync_summary",
-        "category": "ad",
+        "category": "tenant",
         "title": "Sync summary",
         "description": "One-line picture of the sync setup: engine in use (Entra Connect on-prem vs likely Cloud Sync), connector host, password-writeback channel, authentication mode (PHS / PTA / federated), Desktop SSO, and sync coverage.",
         "run": check_ad_sync_summary,
     },
     {
         "id": "ad_sync_users",
-        "category": "ad",
+        "category": "tenant",
         "title": "Interesting On-Prem Synced Users",
         "description": ("Synchronized user accounts carrying at least one targeting flag: "
                         "synced-plus-privileged, service accounts, or missing SID. CA policy "
@@ -145,7 +206,7 @@ CHECK_SPECS = [
     },
     {
         "id": "ad_sync_infra",
-        "category": "ad",
+        "category": "tenant",
         "title": "AD sync infrastructure",
         "description": ("ADSync groups, synchronization service principals, hybrid/legacy "
                         "authentication policies, and registered Windows devices — the "

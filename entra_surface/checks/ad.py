@@ -171,7 +171,7 @@ def check_ad_sync_users(ctx):
         onp = parse_datetime(user.get("onPremisesPasswordChangeTimestamp"))
         pw_str = onp.strftime("%Y-%m-%d %H:%M") if onp else ""
         f = make_finding(
-            check_id="ad_sync_users", category="ad", severity="Info",
+            check_id="ad_sync_users", category="tenant", severity="Info",
             title=f"Synced user: {display}",
             evidence=(", ".join(tags) + f" · {dn or 'no DN'}" + (f" · sid {sid}" if sid else "")),
             remediation=("Hybrid note: apply MFA to synced accounts, enforce on-prem "
@@ -223,7 +223,7 @@ def check_ad_sync_infra(ctx):
         parts.append("members: " + (", ".join(members) if members else "none recorded"))
         parts.append("owners: " + (", ".join(owners) if owners else "none recorded"))
         findings.append(make_finding(
-            check_id="ad_sync_infra", category="ad", severity="Info",
+            check_id="ad_sync_infra", category="tenant", severity="Info",
             title=f"ADSync group: {name}",
             evidence="\n".join(parts),
             remediation=("Membership of ADSync* groups controls the sync engine "
@@ -257,7 +257,7 @@ def check_ad_sync_infra(ctx):
         if not bits:
             bits.append("no roles or credentials observed")
         findings.append(make_finding(
-            check_id="ad_sync_infra", category="ad", severity="Info",
+            check_id="ad_sync_infra", category="tenant", severity="Info",
             title=f"Sync service principal: {name}",
             evidence="\n".join(bits),
             remediation=("The ADSync connector account and SyncFabric hold the keys to "
@@ -307,7 +307,7 @@ def check_ad_sync_infra(ctx):
         if not detail:
             continue
         findings.append(make_finding(
-            check_id="ad_sync_infra", category="ad", severity="Info",
+            check_id="ad_sync_infra", category="tenant", severity="Info",
             title=f"Authentication policy: {name}",
             evidence=f"{detail} · policyIdentifier={rec.get('policyIdentifier') or 'n/a'}",
             remediation=("Hybrid sign-in / legacy-authentication policies widen the "
@@ -342,7 +342,7 @@ def check_ad_sync_infra(ctx):
         device_label = ("Windows device" if ostype.lower().startswith("windows")
                         else f"{ostype or 'Registered'} device")
         findings.append(make_finding(
-            check_id="ad_sync_infra", category="ad", severity="Info",
+            check_id="ad_sync_infra", category="tenant", severity="Info",
             title=f"{device_label}: {name}",
             evidence=" · ".join(bits),
             remediation=("Registered Windows hosts are candidates for overlay "
@@ -528,7 +528,7 @@ def check_ad_sync_summary(ctx):
     indicators.append({"label": "On-prem authentication flow (Desktop SSO)", "present": bool(sso), "detail": sso_txt})
 
     f = make_finding(
-        check_id="ad_sync_summary", category="ad", severity="Info",
+        check_id="ad_sync_summary", category="tenant", severity="Info",
         title="Sync summary",
         evidence=verdict + " · " + " · ".join(
             f"{i['label']}: {i['detail']}" for i in indicators),

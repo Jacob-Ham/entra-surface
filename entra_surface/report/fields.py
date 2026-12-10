@@ -1,6 +1,8 @@
 """Table field metadata and cell renderers."""
 from __future__ import annotations
 
+import json
+
 from ..graph import sp_owner_details
 from ..roles import role_display_name
 from ..util import truncate
@@ -59,6 +61,36 @@ FIELD_META = {
     "authCbaScope": {"label": "CBA scope", "width": 260},
     "authCbaMode": {"label": "CBA mode", "width": 110},
     "authCbaBindings": {"label": "Certificate bindings", "width": 300},
+    # --- MFA registrations (AAD Graph) --------------------------------------
+    "mfaUser": {"label": "User", "width": 180, "cls": "clickable"},
+    "mfaUpn": {"label": "UPN", "width": 200, "cls": "clickable"},
+    "mfaState": {"label": "MFA state", "width": 115},
+    "mfaMethods": {"label": "Registered methods", "width": 260},
+    "mfaDefault": {"label": "Default method", "width": 150},
+    "mfaPhone": {"label": "Phone", "width": 150},
+    "mfaEmail": {"label": "Email", "width": 190},
+    "mfaApps": {"label": "App devices", "width": 95},
+    "mfaRequirements": {"label": "Requirements", "width": 260},
+    # --- authentication enrichment -----------------------------------------
+    "enrichUser": {"label": "Display name", "width": 170},
+    "enrichUpn": {"label": "UPN", "width": 200, "cls": "clickable"},
+    "enrichObjectId": {"label": "Object ID", "width": 230, "cls": "mono"},
+    "enrichType": {"label": "Type", "width": 90},
+    "enrichEnabled": {"label": "Enabled", "width": 90},
+    "enrichExists": {"label": "Exists", "width": 115},
+    "enrichThrottle": {"label": "Throttle", "width": 130},
+    "enrichPreferred": {"label": "Preferred", "width": 140},
+    "enrichPassword": {"label": "Password", "width": 95},
+    "enrichNgc": {"label": "RemoteNGC", "width": 150},
+    "enrichFido": {"label": "FIDO", "width": 70},
+    "enrichDomain": {"label": "Domain type", "width": 110},
+    "enrichSso": {"label": "Desktop SSO", "width": 105},
+    "enrichUpnLabel": {"label": "UPN label", "width": 180},
+    "enrichBoilerplate": {"label": "Boilerplate", "width": 230},
+    "enrichKmsi": {"label": "KMSI", "width": 80},
+    "enrichSignup": {"label": "Signup", "width": 85},
+    "enrichSource": {"label": "Source", "width": 130},
+    "enrichError": {"label": "Error", "width": 220},
     # --- CA policy ----------------------------------------------------------
     "polName": {"label": "Policy", "width": 220, "cls": "clickable"},
     "polState": {"label": "State", "width": 90},
@@ -128,6 +160,48 @@ FIELD_META = {
     "pwLastSet": {"label": "Password last set", "width": 130},
     "pwExpiry": {"label": "Expiration date", "width": 130},
     "arcProvider": {"label": "Provider service", "width": 210},
+    # --- group exposure (public / non-admin owned) --------------------------
+    "grpExpFlags": {"label": "Exposure", "width": 210},
+    "grpExpAccess": {"label": "Granted access / context", "width": 320},
+    "grpExpOwners": {"label": "Non-admin owners", "width": 220},
+    # --- devices ------------------------------------------------------------
+    "device": {"label": "Device", "width": 190},
+    "devOs": {"label": "OS", "width": 110},
+    "devOsVersion": {"label": "OS version", "width": 130},
+    "devTrust": {"label": "Join type", "width": 160},
+    "devCompliant": {"label": "Compliance", "width": 115},
+    "devManaged": {"label": "Management", "width": 110},
+    "devLastLogon": {"label": "Last sign-in", "width": 145},
+    "devOwner": {"label": "Owner", "width": 210},
+    "devOwnerUpn": {"label": "Owner UPN", "width": 190},
+    "devOwnerPriv": {"label": "Owner privilege", "width": 115},
+    "devTags": {"label": "Signals", "width": 230},
+    "devStatus": {"label": "Status", "width": 85},
+    "devOwnership": {"label": "Ownership", "width": 110},
+    "devModel": {"label": "Model", "width": 170},
+    "devDomain": {"label": "Domain", "width": 150},
+    "devGroups": {"label": "Groups", "width": 180},
+    # --- tenant posture & directory settings --------------------------------
+    "postureSetting": {"label": "Setting", "width": 200},
+    "postureArea": {"label": "Area", "width": 145},
+    "postureValue": {"label": "Value", "width": 170},
+    "postureDetail": {"label": "Summary", "width": 320},
+    "postureSource": {"label": "Source", "width": 140},
+    "dirSettingName": {"label": "Template", "width": 200},
+    "dirSettingHighlights": {"label": "Settings", "width": 440},
+    "dirSettingSummary": {"label": "Notes", "width": 340},
+    "dirSettingTemplateId": {"label": "Template ID", "width": 220, "cls": "mono"},
+    # --- administrative units -----------------------------------------------
+    "auName": {"label": "Administrative Unit", "width": 220},
+    "auRestricted": {"label": "Management", "width": 135},
+    "auMemType": {"label": "Membership", "width": 105},
+    "auScopedRoles": {"label": "Scoped role holders", "width": 260},
+    "auMembers": {"label": "Members", "width": 95},
+    "auPrivMembers": {"label": "Priv. members", "width": 110},
+    "auDynMods": {"label": "Rule modifiable by", "width": 240},
+    "auDynRule": {"label": "Membership rule", "width": 280, "cls": "mono"},
+    "auDynAttrs": {"label": "Referenced attributes", "width": 200},
+    "auVisibility": {"label": "Visibility", "width": 110},
 }
 
 
@@ -674,6 +748,177 @@ def _cell_auth_cba_bindings(f, r):
     return (esc(v) if v else DASH_INNER), v
 
 
+# ---- MFA registrations (AAD Graph) ----------------------------------------
+
+def _cell_mfa_user(f, r):
+    v = f.get("mfa_user") or ""
+    return (esc(v) if v else DASH_INNER), v
+
+
+def _cell_mfa_upn(f, r):
+    v = f.get("mfa_upn") or ""
+    return (esc(v) if v else DASH_INNER), v
+
+
+def _cell_mfa_state(f, r):
+    v = f.get("mfa_state") or ""
+    if v.lower() in ("enabled", "enforced"):
+        return esc(v), v
+    if v.lower() == "disabled":
+        return f'<span class="muted">{esc(v)}</span>', v
+    return (esc(v) if v else DASH_INNER), v
+
+
+def _cell_mfa_methods(f, r):
+    methods = f.get("mfa_methods") or []
+    if not methods:
+        return '<span class="muted">None recorded</span>', ""
+    return esc(", ".join(methods)), ", ".join(methods)
+
+
+def _cell_mfa_default(f, r):
+    v = f.get("mfa_default") or ""
+    return (esc(v) if v else DASH_INNER), v
+
+
+def _cell_mfa_phone(f, r):
+    v = f.get("mfa_phone") or ""
+    return (f'<span class="mono">{esc(v)}</span>' if v else DASH_INNER), v
+
+
+def _cell_mfa_email(f, r):
+    v = f.get("mfa_email") or ""
+    return (esc(v) if v else DASH_INNER), v
+
+
+def _cell_mfa_apps(f, r):
+    count = f.get("mfa_apps") or 0
+    return (str(count) if count else DASH_INNER), str(count)
+
+
+def _cell_mfa_requirements(f, r):
+    req = f.get("mfa_requirements") or {}
+    if not req:
+        return _dash_pair()
+    text = json.dumps(req, sort_keys=True, default=str)
+    return f'<span class="perm" title="{esc(text)}">{esc(truncate(text, 80))}</span>', text
+
+
+# ---- authentication enrichment --------------------------------------------
+
+def _enrich_yes_no(value):
+    if value is None or value == "":
+        return ""
+    return "Yes" if value else "No"
+
+
+def _cell_enrich_user(f, r):
+    v = f.get("display_name") or ""
+    return (esc(v) if v else DASH_INNER), v
+
+
+def _cell_enrich_upn(f, r):
+    v = f.get("upn") or ""
+    return (esc(v) if v else DASH_INNER), v
+
+
+def _cell_enrich_object_id(f, r):
+    v = f.get("object_id") or ""
+    return (f'<span class="mono">{esc(v)}</span>' if v else DASH_INNER), v
+
+
+def _cell_enrich_type(f, r):
+    v = f.get("user_type") or ""
+    return (esc(v) if v else DASH_INNER), v
+
+
+def _cell_enrich_enabled(f, r):
+    v = _enrich_yes_no(f.get("account_enabled"))
+    return (esc(v) if v else DASH_INNER), v
+
+
+def _cell_enrich_exists(f, r):
+    v = f.get("if_exists_label") or ""
+    if not v:
+        return _dash_pair()
+    if v.startswith("Exists"):
+        return f'<span class="badge badge-enabled">{esc(v)}</span>', v
+    if v == "NotExist":
+        return f'<span class="muted">{esc(v)}</span>', v
+    if v == "Throttled":
+        return f'<span class="badge sev-high">{esc(v)}</span>', v
+    return esc(v), v
+
+
+def _cell_enrich_throttle(f, r):
+    v = f.get("throttle_label") or ""
+    if not v or v == "NotThrottled":
+        return _dash_pair()
+    return f'<span class="badge sev-high">{esc(v)}</span>', v
+
+
+def _cell_enrich_preferred(f, r):
+    v = f.get("preferred_label") or ""
+    return (esc(v) if v else DASH_INNER), v
+
+
+def _cell_enrich_password(f, r):
+    v = _enrich_yes_no(f.get("has_password"))
+    return (esc(v) if v else DASH_INNER), v
+
+
+def _cell_enrich_ngc(f, r):
+    v = f.get("remote_ngc") or ""
+    return (esc(v) if v else DASH_INNER), v
+
+
+def _cell_enrich_fido(f, r):
+    v = f.get("fido_count")
+    return (str(v) if v else DASH_INNER), str(v or "")
+
+
+def _cell_enrich_domain(f, r):
+    v = f.get("domain_type_label") or ""
+    return (esc(v) if v else DASH_INNER), v
+
+
+def _cell_enrich_sso(f, r):
+    v = _enrich_yes_no(f.get("desktop_sso"))
+    return (esc(v) if v else DASH_INNER), v
+
+
+def _cell_enrich_upn_label(f, r):
+    v = f.get("tenant_user_id_label") or ""
+    return (esc(v) if v else DASH_INNER), v
+
+
+def _cell_enrich_boilerplate(f, r):
+    v = f.get("tenant_boilerplate") or ""
+    return (esc(v) if v else DASH_INNER), v
+
+
+def _cell_enrich_kmsi(f, r):
+    v = _enrich_yes_no(f.get("kmsi_disabled"))
+    return (esc(v) if v else DASH_INNER), v
+
+
+def _cell_enrich_signup(f, r):
+    v = _enrich_yes_no(f.get("signup_disallowed"))
+    return (esc(v) if v else DASH_INNER), v
+
+
+def _cell_enrich_source(f, r):
+    v = f.get("source") or ""
+    return (esc(v) if v else DASH_INNER), v
+
+
+def _cell_enrich_error(f, r):
+    v = f.get("error") or ""
+    if not v:
+        return _dash_pair()
+    return f'<span class="badge sev-high" title="{esc(v)}">{esc(truncate(v, 60))}</span>', v
+
+
 def _cell_pol_name(f, r):
     v = f.get("policy_name") or ""
     return esc(v), v
@@ -775,11 +1020,12 @@ def _cell_grp_members(f, r):
             ((m["upn"] or m["name"])
              + (" \u2014 " + ", ".join(x["name"] for x in m["roles"] if x["severity"] != "Info")
                 if any(x["severity"] != "Info" for x in m["roles"]) else ""))
-            for m in f["members"])
-        if f["sp_members"]:
+            for m in (f.get("members") or []))
+        sp_members = f.get("sp_members") or []
+        if sp_members:
             titles += (("\n" if titles else "")
-                       + f"{len(f['sp_members'])} SP member(s): "
-                       + ", ".join(m["name"] for m in f["sp_members"]))
+                       + f"{len(sp_members)} SP member(s): "
+                       + ", ".join(m["name"] for m in sp_members))
         return (f'<span class="perm" title="{esc(titles or "")}">{f["member_count"]}</span>',
                 str(f["member_count"]))
     return _cell_grp_members_graph(f, r)
@@ -803,9 +1049,10 @@ def _cell_grp_members_graph(f, r):
 def _cell_grp_priv(f, r):
     titles = "\n".join(
         ((m["upn"] or m["name"]) + " \u2014 " + ", ".join(x["name"] for x in m["roles"]))
-        for m in f["members"] if m["privileged"])
-    return (f'<span class="perm" title="{esc(titles or "")}">{f["priv_member_count"]}</span>',
-            str(f["priv_member_count"]))
+        for m in (f.get("members") or []) if m.get("privileged"))
+    count = f.get("priv_member_count", 0)
+    return (f'<span class="perm" title="{esc(titles or "")}">{count}</span>',
+            str(count))
 
 
 def _cell_grp_owners(f, r):
@@ -978,6 +1225,301 @@ def _cell_arc_provider(f, r):
     return esc(v), v
 
 
+# ---- group exposure renderers ----------------------------------------------
+
+def _cell_grp_exp_flags(f, r):
+    flags = f.get("exposure_flags") or []
+    if not flags:
+        return _dash_pair()
+    return esc(" \u00b7 ".join(flags)), ", ".join(flags)
+
+
+def _cell_grp_exp_access(f, r):
+    v = f.get("exposure_access") or ""
+    if not v:
+        return _dash_pair()
+    return f'<span class="perm" title="{esc(v)}">{esc(truncate(v, 90))}</span>', v
+
+
+def _cell_grp_exp_owners(f, r):
+    owners = f.get("non_admin_owners") or []
+    if not owners:
+        return _dash_pair()
+    shown = ", ".join(owners[:2]) + (f" (+{len(owners) - 2})" if len(owners) > 2 else "")
+    return f'<span class="perm" title="{esc(chr(10).join(owners))}">{esc(shown)}</span>', ", ".join(owners)
+
+
+# ---- device renderers ------------------------------------------------------
+
+def _cell_device(f, r):
+    v = f.get("device_name") or ""
+    return esc(v), v
+
+
+def _cell_dev_os(f, r):
+    os_type = f.get("dev_os") or ""
+    os_ver = f.get("dev_os_version") or ""
+    if not os_type:
+        return _dash_pair()
+    title = f"{os_type} {os_ver}".strip()
+    return f'<span title="{esc(title)}">{esc(os_type)}</span>', os_type
+
+
+def _cell_dev_os_version(f, r):
+    v = f.get("dev_os_version") or ""
+    return (esc(v), v) if v else _dash_pair()
+
+
+def _cell_dev_trust(f, r):
+    v = f.get("dev_trust") or ""
+    if not v:
+        return _dash_pair()
+    if v == "Unknown":
+        return '<span class="muted">Unknown</span>', v
+    return esc(v), v
+
+
+def _cell_dev_compliant(f, r):
+    val = f.get("dev_compliant")
+    label = f.get("dev_compliant_label") or "Unknown"
+    if val is True:
+        return esc(label), label
+    if val is False:
+        return '<span class="muted">Non-compliant</span>', label
+    return DASH_INNER, label
+
+
+def _cell_dev_managed(f, r):
+    val = f.get("dev_managed")
+    label = f.get("dev_managed_label") or "Unknown"
+    if val is True:
+        return esc(label), label
+    if val is False:
+        return '<span class="muted">Unmanaged</span>', label
+    return DASH_INNER, label
+
+
+def _cell_dev_last_logon(f, r):
+    v = f.get("dev_last_logon") or ""
+    days = f.get("dev_stale_days")
+    if not v:
+        return DASH_INNER, ""
+    if days is not None:
+        return f'{esc(v)} <span class="muted">({days}d)</span>', v
+    return esc(v), v
+
+
+def _cell_dev_owner(f, r):
+    owners = f.get("dev_owners") or []
+    if not owners:
+        return _dash_pair()
+    first = owners[0]
+    label = first.get("display_name") or first.get("upn") or ""
+    extra = f" (+{len(owners) - 1})" if len(owners) > 1 else ""
+    title = "\n".join(
+        f"{o.get('display_name') or ''} <{o.get('upn') or ''}> [{o.get('severity') or 'Info'}]"
+        for o in owners)
+    priv_pill = (f' {severity_badge(first["severity"])}'
+                 if first.get("severity") in ("Critical", "High") else "")
+    return (f'<span class="perm" title="{esc(title)}">{esc(label)}{esc(extra)}</span>{priv_pill}',
+            ", ".join(o.get("display_name") or o.get("upn") or "" for o in owners))
+
+
+def _cell_dev_owner_upn(f, r):
+    owners = f.get("dev_owners") or []
+    upns = [o.get("upn") or "" for o in owners if o.get("upn")]
+    if not upns:
+        return _dash_pair()
+    return esc(", ".join(upns)), ", ".join(upns)
+
+
+def _cell_dev_owner_priv(f, r):
+    sev = f.get("dev_owner_max_sev") or "Info"
+    if not (f.get("dev_owners") or []):
+        return _dash_pair()
+    return severity_badge(sev), sev
+
+
+def _cell_dev_tags(f, r):
+    tags = f.get("dev_tags") or []
+    if not tags:
+        return _dash_pair()
+    return esc(" \u00b7 ".join(tags)), ", ".join(tags)
+
+
+def _cell_dev_status(f, r):
+    return status_cell(f.get("status")), ((f.get("status") or {}).get("label") or "")
+
+
+def _cell_dev_ownership(f, r):
+    v = f.get("dev_ownership") or ""
+    return (esc(v), v) if v else _dash_pair()
+
+
+def _cell_dev_model(f, r):
+    v = f.get("dev_model") or ""
+    return (esc(v), v) if v else _dash_pair()
+
+
+def _cell_dev_domain(f, r):
+    v = f.get("dev_domain") or ""
+    return (esc(v), v) if v else _dash_pair()
+
+
+def _cell_dev_groups(f, r):
+    grps = f.get("dev_groups") or []
+    if not grps:
+        return _dash_pair()
+    shown = ", ".join(grps[:3]) + (f" (+{len(grps) - 3})" if len(grps) > 3 else "")
+    return f'<span class="perm" title="{esc(chr(10).join(grps))}">{esc(shown)}</span>', ", ".join(grps)
+
+
+# ---- tenant posture & directory settings renderers -------------------------
+
+def _cell_posture_setting(f, r):
+    v = f.get("posture_setting") or ""
+    return esc(v), v
+
+
+def _cell_posture_area(f, r):
+    v = f.get("posture_area") or ""
+    return (esc(v), v) if v else _dash_pair()
+
+
+def _cell_posture_value(f, r):
+    v = f.get("posture_value") or ""
+    if not v:
+        return _dash_pair()
+    if (f.get("severity") or "Info") == "Info" and v in (
+            "Restricted", "Blocked", "Disabled", "Admin consent required"):
+        return f'<span class="muted">{esc(v)}</span>', v
+    return esc(v), v
+
+
+def _cell_posture_detail(f, r):
+    v = f.get("posture_detail") or ""
+    if not v:
+        return _dash_pair()
+    note = f.get("posture_notes") or v
+    return f'<span class="perm" title="{esc(note)}">{esc(truncate(v, 95))}</span>', v
+
+
+def _cell_posture_source(f, r):
+    v = f.get("posture_source") or ""
+    return (esc(v), v) if v else _dash_pair()
+
+
+def _cell_dir_setting_name(f, r):
+    v = f.get("dir_setting_name") or ""
+    return esc(v), v
+
+
+def _cell_dir_setting_highlights(f, r):
+    v = f.get("dir_setting_highlights") or ""
+    if not v or v == "\u2014":
+        return _dash_pair()
+    note = f.get("dir_setting_summary") or v
+    return f'<span class="perm" title="{esc(note)}">{esc(truncate(v, 110))}</span>', v
+
+
+def _cell_dir_setting_summary(f, r):
+    v = f.get("dir_setting_summary") or ""
+    return (f'<span class="perm" title="{esc(v)}">{esc(truncate(v, 100))}</span>', v) if v else _dash_pair()
+
+
+def _cell_dir_setting_template_id(f, r):
+    v = f.get("dir_setting_template_id") or ""
+    return (esc(v), v) if v else _dash_pair()
+
+
+# ---- administrative unit renderers -----------------------------------------
+
+def _cell_au_name(f, r):
+    v = f.get("au_name") or ""
+    return esc(v), v
+
+
+def _cell_au_restricted(f, r):
+    if f.get("au_restricted"):
+        return ('<span title="Restricted Management Administrative Unit (RMAU)">'
+                'Restricted (RMAU)</span>', "Restricted (RMAU)")
+    return '<span class="muted">Standard</span>', "Standard"
+
+
+def _cell_au_mem_type(f, r):
+    v = f.get("au_mem_type") or "Assigned"
+    return esc(v), v
+
+
+def _cell_au_scoped_roles(f, r):
+    roles = f.get("au_scoped_roles") or []
+    if not roles:
+        return _dash_pair()
+    items = []
+    for entry in roles[:3]:
+        rname = entry.get("role") or ""
+        pname = entry.get("principal_name") or ""
+        sev = entry.get("severity") or "Info"
+        elig = ' <span class="muted">(PIM)</span>' if entry.get("eligible") else ""
+        title = f"{entry.get('principal_type') or ''}: {pname} \u2014 {rname}"
+        items.append(
+            f'<span class="badge {severity_class(sev)} role-badge" '
+            f'data-role="{esc(rname)}" data-role-field="roles" '
+            f'title="{esc(title)}">{esc(rname)}</span> '
+            f'{esc(pname)}{elig}')
+    if len(roles) > 3:
+        items.append(f'<span class="muted">+{len(roles) - 3}</span>')
+    val = ", ".join(
+        f"{x.get('role') or ''} ({x.get('principal_name') or ''})"
+        for x in roles)
+    return " ".join(items), val
+
+
+def _cell_au_members(f, r):
+    total = f.get("au_member_count", 0)
+    u = f.get("au_user_count", 0)
+    g = f.get("au_group_count", 0)
+    d = f.get("au_device_count", 0)
+    title = f"{u} user(s), {g} group(s), {d} device(s)"
+    return f'<span class="perm" title="{esc(title)}">{total}</span>', str(total)
+
+
+def _cell_au_priv_members(f, r):
+    count = f.get("au_priv_member_count", 0)
+    if not count:
+        return DASH_INNER, "0"
+    priv_names = [m.get("upn") or m.get("name") or "" for m in (f.get("au_users") or [])
+                  if m.get("privileged")]
+    return (f'<span class="perm" title="{esc(chr(10).join(priv_names))}">{count}</span>',
+            str(count))
+
+
+def _cell_au_dyn_mods(f, r):
+    mods = f.get("au_dyn_mods") or []
+    if not mods:
+        return _dash_pair()
+    return esc(" \u00b7 ".join(mods)), ", ".join(mods)
+
+
+def _cell_au_dyn_rule(f, r):
+    rule = (f.get("au_dyn_rule") or "").strip()
+    if not rule or rule == "[]":
+        return _dash_pair()
+    return f'<span class="perm" title="{esc(rule)}">{esc(truncate(rule, 60))}</span>', rule
+
+
+def _cell_au_dyn_attrs(f, r):
+    attrs = f.get("au_dyn_attrs") or []
+    if not attrs:
+        return _dash_pair()
+    return esc(", ".join(attrs)), ", ".join(attrs)
+
+
+def _cell_au_visibility(f, r):
+    v = f.get("au_visibility") or ""
+    return (esc(v), v) if v else _dash_pair()
+
+
 FIELD_RENDERERS = {
     "severity": _cell_severity,
     "user": _cell_user,
@@ -1017,6 +1559,34 @@ FIELD_RENDERERS = {
     "authCbaScope": _cell_auth_cba_scope,
     "authCbaMode": _cell_auth_cba_mode,
     "authCbaBindings": _cell_auth_cba_bindings,
+    "mfaUser": _cell_mfa_user,
+    "mfaUpn": _cell_mfa_upn,
+    "mfaState": _cell_mfa_state,
+    "mfaMethods": _cell_mfa_methods,
+    "mfaDefault": _cell_mfa_default,
+    "mfaPhone": _cell_mfa_phone,
+    "mfaEmail": _cell_mfa_email,
+    "mfaApps": _cell_mfa_apps,
+    "mfaRequirements": _cell_mfa_requirements,
+    "enrichUser": _cell_enrich_user,
+    "enrichUpn": _cell_enrich_upn,
+    "enrichObjectId": _cell_enrich_object_id,
+    "enrichType": _cell_enrich_type,
+    "enrichEnabled": _cell_enrich_enabled,
+    "enrichExists": _cell_enrich_exists,
+    "enrichThrottle": _cell_enrich_throttle,
+    "enrichPreferred": _cell_enrich_preferred,
+    "enrichPassword": _cell_enrich_password,
+    "enrichNgc": _cell_enrich_ngc,
+    "enrichFido": _cell_enrich_fido,
+    "enrichDomain": _cell_enrich_domain,
+    "enrichSso": _cell_enrich_sso,
+    "enrichUpnLabel": _cell_enrich_upn_label,
+    "enrichBoilerplate": _cell_enrich_boilerplate,
+    "enrichKmsi": _cell_enrich_kmsi,
+    "enrichSignup": _cell_enrich_signup,
+    "enrichSource": _cell_enrich_source,
+    "enrichError": _cell_enrich_error,
     "authState": _cell_auth_state,
     "authScope": _cell_auth_scope,
     "authRegistration": _cell_auth_registration,
@@ -1086,6 +1656,44 @@ FIELD_RENDERERS = {
     "pwLastSet": _cell_pw_last_set,
     "pwExpiry": _cell_pw_expiry,
     "arcProvider": _cell_arc_provider,
+    "grpExpFlags": _cell_grp_exp_flags,
+    "grpExpAccess": _cell_grp_exp_access,
+    "grpExpOwners": _cell_grp_exp_owners,
+    "device": _cell_device,
+    "devOs": _cell_dev_os,
+    "devOsVersion": _cell_dev_os_version,
+    "devTrust": _cell_dev_trust,
+    "devCompliant": _cell_dev_compliant,
+    "devManaged": _cell_dev_managed,
+    "devLastLogon": _cell_dev_last_logon,
+    "devOwner": _cell_dev_owner,
+    "devOwnerUpn": _cell_dev_owner_upn,
+    "devOwnerPriv": _cell_dev_owner_priv,
+    "devTags": _cell_dev_tags,
+    "devStatus": _cell_dev_status,
+    "devOwnership": _cell_dev_ownership,
+    "devModel": _cell_dev_model,
+    "devDomain": _cell_dev_domain,
+    "devGroups": _cell_dev_groups,
+    "postureSetting": _cell_posture_setting,
+    "postureArea": _cell_posture_area,
+    "postureValue": _cell_posture_value,
+    "postureDetail": _cell_posture_detail,
+    "postureSource": _cell_posture_source,
+    "dirSettingName": _cell_dir_setting_name,
+    "dirSettingHighlights": _cell_dir_setting_highlights,
+    "dirSettingSummary": _cell_dir_setting_summary,
+    "dirSettingTemplateId": _cell_dir_setting_template_id,
+    "auName": _cell_au_name,
+    "auRestricted": _cell_au_restricted,
+    "auMemType": _cell_au_mem_type,
+    "auScopedRoles": _cell_au_scoped_roles,
+    "auMembers": _cell_au_members,
+    "auPrivMembers": _cell_au_priv_members,
+    "auDynMods": _cell_au_dyn_mods,
+    "auDynRule": _cell_au_dyn_rule,
+    "auDynAttrs": _cell_au_dyn_attrs,
+    "auVisibility": _cell_au_visibility,
 }
 
 

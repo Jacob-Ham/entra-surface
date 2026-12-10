@@ -90,19 +90,36 @@ USER_GRAPH_FIELDS = [
     "onPremisesSecurityIdentifier",
     "onPremisesDistinguishedName", "onPremisesPasswordChangeTimestamp",
     "lastPasswordChangeDateTime", "lastDirSyncTime", "isResourceAccount",
-    "immutableId",
+    "immutableId", "strongAuthenticationDetail",
 ]
 GROUP_GRAPH_FIELDS = [
     "objectId", "displayName", "isAssignableToRole", "membershipRule",
-    "groupTypes", "visibility", "isPublic", "mailEnabled", "deletionTimestamp",
-    "dirSyncEnabled", "onPremisesSecurityIdentifier",
+    "groupTypes", "visibility", "isPublic", "mailEnabled", "securityEnabled",
+    "deletionTimestamp", "dirSyncEnabled", "onPremisesSecurityIdentifier",
 ]
 DEVICE_GRAPH_FIELDS = [
-    "objectId", "displayName", "hostnames", "deviceOSType", "dirSyncEnabled",
-    "onPremisesSecurityIdentifier", "accountEnabled", "approximateLastLogonTimestamp",
+    "objectId", "displayName", "hostnames", "deviceOSType", "deviceOSVersion",
+    "deviceTrustType", "deviceOwnership", "deviceManufacturer", "deviceModel",
+    "deviceCategory", "enrollmentType", "managementType",
+    "isCompliant", "isManaged", "isRooted",
+    "dirSyncEnabled", "onPremisesSecurityIdentifier", "accountEnabled",
+    "deletionTimestamp", "approximateLastLogonTimestamp", "lastDirSyncTime",
+    "domainName", "deviceId",
 ]
 POLICY_GRAPH_FIELDS = [
     "objectId", "displayName", "policyType", "policyIdentifier", "policyDetail",
+]
+AU_GRAPH_FIELDS = [
+    "objectId", "displayName", "description", "isMemberManagementRestricted",
+    "membershipRule", "membershipRuleProcessingState", "membershipType",
+    "visibility", "deletionTimestamp",
+]
+AUTHZ_POLICY_FIELDS = [
+    "id", "displayName", "description", "allowInvitesFrom",
+    "allowedToSignUpEmailBasedSubscriptions", "allowedToUseSSPR",
+    "allowEmailVerifiedUsersToJoinOrganization", "blockMsolPowerShell",
+    "defaultUserRolePermissions", "enabledPreviewFeatures",
+    "guestUserRoleId", "permissionGrantPolicyIdsAssignedToDefaultUserRole",
 ]
 
 
@@ -338,7 +355,10 @@ def build_graph(cur):
     """
     graph = {"tenant": {}, "sp": {}, "app": {}, "user": {}, "group": {}, "device": {}, "policy": {},
              "directory_role": {}, "role_definition": {}, "appref_roles": {},
-             "directory_settings": {},
+             "directory_settings": {}, "authorization_policy": {},
+             "administrative_unit": {},
+             "au_member_user": defaultdict(set), "au_member_group": defaultdict(set),
+             "au_member_device": defaultdict(set),
              "app_by_appid": defaultdict(list), "sp_by_appid": defaultdict(list), "app_owners": defaultdict(set),
              "sp_owners": defaultdict(set), "role_assigns": [],
              "role_member_user": [], "role_member_sp": [], "role_member_group": [],
@@ -350,15 +370,28 @@ def build_graph(cur):
     try:
         cur.execute("PRAGMA table_info(TenantDetails)")
         td_cols = {r[1] for r in cur.fetchall()}
+        td_optional = (
+            ("verifiedDomains", "verified_domains"),
+            ("assignedPlans", "assigned_plans"),
+            ("provisionedPlans", "provisioned_plans"),
+            ("companyLastDirSyncTime", "last_dir_sync_time"),
+            ("dirSyncEnabled", "dir_sync_enabled"),
+            ("tenantType", "tenant_type"),
+            ("createdDateTime", "created_date_time"),
+            ("technicalNotificationMails", "technical_notification_mails"),
+            ("securityComplianceNotificationMails", "security_notification_mails"),
+        )
         td_fields = ["objectId", "displayName"]
-        if "verifiedDomains" in td_cols:
-            td_fields.append("verifiedDomains")
-        cur.execute(f"SELECT {', '.join(td_fields)} FROM TenantDetails LIMIT 1")
+        td_keys = ["object_id", "display_name"]
+        for col, key in td_optional:
+            if col in td_cols:
+                td_fields.append(col)
+                td_keys.append(key)
+        col_sql = ", ".join(f'"{c}"' for c in td_fields)
+        cur.execute(f"SELECT {col_sql} FROM TenantDetails LIMIT 1")
         row = cur.fetchone()
         if row:
-            graph["tenant"] = {"object_id": row[0], "display_name": row[1]}
-            if len(td_fields) > 2:
-                graph["tenant"]["verified_domains"] = row[2]
+            graph["tenant"] = dict(zip(td_keys, row))
     except sqlite3.OperationalError:
         pass
 
@@ -419,9 +452,11 @@ def build_graph(cur):
 
     graph["group"] = load_table("Groups", "objectId", GROUP_GRAPH_FIELDS)
     graph["administrative_unit"] = load_table(
-        "AdministrativeUnits", "objectId", ["objectId", "displayName"])
+        "AdministrativeUnits", "objectId", AU_GRAPH_FIELDS)
     graph["device"] = load_table("Devices", "objectId", DEVICE_GRAPH_FIELDS)
     graph["policy"] = load_table("Policys", "objectId", POLICY_GRAPH_FIELDS)
+    graph["authorization_policy"] = load_table(
+        "AuthorizationPolicys", "id", AUTHZ_POLICY_FIELDS)
 
     try:  # ApplicationRefs: app role catalogs for known applications (by appId)
         cur.execute("SELECT appId, appRoles FROM ApplicationRefs")
@@ -464,6 +499,9 @@ def build_graph(cur):
     graph["group_member_sp"] = load_owner_links("lnk_group_member_serviceprincipal", "Group", "ServicePrincipal")
     graph["group_member_device"] = load_owner_links("lnk_group_member_device", "Group", "Device")
     graph["device_owners"] = load_owner_links("lnk_device_owner", "Device", "User")
+    graph["au_member_user"] = load_owner_links("lnk_au_member_user", "AdministrativeUnit", "User")
+    graph["au_member_group"] = load_owner_links("lnk_au_member_group", "AdministrativeUnit", "Group")
+    graph["au_member_device"] = load_owner_links("lnk_au_member_device", "AdministrativeUnit", "Device")
     # Cheap reverse index reused by every role-path walk.
     graph["group_parents"] = group_parents_index(graph["group_member_group"])
 

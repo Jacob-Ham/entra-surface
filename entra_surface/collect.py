@@ -1816,7 +1816,7 @@ def styles_html() -> str:
   }
   .collect-field textarea {
     min-height: 54px; resize: vertical;
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px;
+    font-family: inherit; font-size: 11.5px;
   }
   .collect-check {
     display: flex; align-items: center; gap: 8px; margin: 0 0 10px;
@@ -1865,7 +1865,7 @@ def styles_html() -> str:
     min-height: 14px; overflow-wrap: anywhere;
   }
   .client-hint b { color: var(--text-primary); font-weight: 600; }
-  .client-hint .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; }
+  .client-hint .mono { font-family: inherit; font-size: 10.5px; }
   .collect-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   .collect-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
   .collect-actions .muted { flex: 1; min-width: 220px; }
@@ -1889,7 +1889,7 @@ def styles_html() -> str:
     margin: 0; padding: 10px 12px; max-height: 360px; overflow: auto;
     background: var(--page-plane); border: 1px solid var(--border);
     border-radius: 7px; color: var(--text-secondary);
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-family: inherit;
     font-size: 11.5px; line-height: 1.45; white-space: pre-wrap;
   }
   .token-tabs { margin-bottom: 14px; }
@@ -2003,7 +2003,7 @@ def styles_html() -> str:
     font-size: 12.5px; color: var(--text-primary); overflow-wrap: anywhere;
   }
   .token-client-id {
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-family: inherit;
   }
   .token-row-label { color: var(--text-muted); font-size: 11px; }
   .token-row-meta {
@@ -2138,7 +2138,7 @@ def styles_html() -> str:
     width: 100%; min-height: 96px; max-height: 240px; resize: vertical;
     background: var(--surface-1); color: var(--text-primary);
     border: 1px solid var(--border); border-radius: 6px;
-    padding: 8px 10px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    padding: 8px 10px; font-family: inherit;
     font-size: 12px; line-height: 1.4; overflow-wrap: anywhere;
   }
   .token-decode-overlay {
@@ -2186,7 +2186,7 @@ def styles_html() -> str:
     margin: 0; padding: 10px 12px; border-radius: 8px;
     background: var(--page-plane); border: 1px solid var(--border);
     color: var(--text-primary);
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-family: inherit;
     font-size: 12px; line-height: 1.45; white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
@@ -2227,9 +2227,78 @@ def styles_html() -> str:
   }
   .token-edit-status.error { color: var(--status-critical); }
   .token-empty { padding: 24px; text-align: center; color: var(--text-muted); }
+  .collect-panel.wide { max-width: none; }
+  .enrich-scope {
+    display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+    margin: 0 0 14px;
+  }
+  .enrich-scope .collect-check { margin: 0; }
+  .enrich-grid {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 12px;
+    align-items: start;
+  }
+  .enrich-grid .collect-field { margin-bottom: 8px; }
+  .collect-actions .muted.error { color: var(--status-critical); }
+  .enrich-signals {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+    margin-top: 12px;
+  }
+  .enrich-signal {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 3px 9px; border-radius: 999px;
+    border: 1px solid var(--border); background: var(--surface-1);
+    color: var(--text-secondary); font-size: 11.5px; font-weight: 600;
+    cursor: default;
+  }
+  .enrich-signal::before {
+    content: ""; width: 6px; height: 6px; border-radius: 50%;
+    background: currentColor; opacity: .9;
+  }
+  .enrich-signal.cba {
+    color: var(--status-serious);
+    border-color: color-mix(in srgb, var(--status-serious) 35%, var(--border));
+    background: color-mix(in srgb, var(--status-serious) 7%, var(--surface-1));
+  }
+  .enrich-signal.sso {
+    color: var(--accent);
+    border-color: color-mix(in srgb, var(--accent) 30%, var(--border));
+    background: color-mix(in srgb, var(--accent) 7%, var(--surface-1));
+  }
+  .auth-enrich-section .collect-card { max-width: 920px; }
+  .auth-enrich-section .enrich-results { margin-top: 18px; }
+  .auth-enrich-section .collect-status { margin-top: 12px; }
+  .enrich-results { margin-top: 18px; }
+  .enrich-results h2 { margin: 0 0 4px; }
+  .enrich-results .controls { margin: 8px 0 10px; }
+  .enrich-table { width: 100%; }
+  .enrich-table .badge { white-space: nowrap; }
+  .enrich-table td[data-field="if_exists_label"],
+  .enrich-table td[data-field="throttle_label"],
+  .enrich-table td[data-field="preferred_label"],
+  .enrich-table td[data-field="remote_ngc"] { white-space: nowrap; }
+  .enrich-table th.sorted[data-dir="asc"]::after { content: " \\2191"; }
+  .enrich-table th.sorted[data-dir="desc"]::after { content: " \\2193"; }
+  .enrich-empty {
+    padding: 18px; text-align: center; color: var(--text-muted);
+  }
+  .enrich-error-cell { color: var(--status-critical); }
+  .collect-actions a.mode-btn, .enrich-results a.mode-btn {
+    text-decoration: none; display: inline-flex; align-items: center;
+  }
+  .enrich-graph-title {
+    font-size: 14px; margin: 0 0 6px; color: var(--text-primary);
+  }
+  .enrich-json {
+    margin: 10px 0 0; padding: 10px 12px; max-height: 360px;
+    overflow: auto; border-radius: 8px; background: var(--page-plane);
+    border: 1px solid var(--border); color: var(--text-primary);
+    font-family: inherit; font-size: inherit; line-height: 1.5;
+    white-space: pre-wrap; overflow-wrap: anywhere;
+  }
   @media (max-width: 700px) {
     .collect-grid { grid-template-columns: 1fr; }
     .token-edit-grid { grid-template-columns: 1fr; }
+    .enrich-grid { grid-template-columns: 1fr; }
   }
 """
 
@@ -2243,6 +2312,7 @@ def view_html() -> str:
   <div class="drawer-tabs collect-tabs" id="collect-tabs">
     <button type="button" class="drawer-tab active" data-collect-view="graph">Graph</button>
     <button type="button" class="drawer-tab" data-collect-view="aadgraph">AAD Graph</button>
+    <button type="button" class="drawer-tab" data-collect-view="enrich">Enrich Authentication</button>
   </div>
   <div id="collect-pane-graph">
     <div class="collect-card">
@@ -2308,6 +2378,9 @@ def view_html() -> str:
     </div>
     <pre class="collect-log" id="collect-log"></pre>
   </div>
+  <div id="collect-pane-enrich" class="hidden">
+    __AUTH_ENRICH_TOOL__
+  </div>
 </section>
 <script>
 (function() {
@@ -2335,14 +2408,19 @@ def view_html() -> str:
     document.querySelectorAll('#collect-tabs button[data-collect-view]'));
   var collectPanes = {
     graph: document.getElementById('collect-pane-graph'),
-    aadgraph: document.getElementById('collect-pane-aadgraph')
+    aadgraph: document.getElementById('collect-pane-aadgraph'),
+    enrich: document.getElementById('collect-pane-enrich')
   };
   if (!startBtn || !aadStartBtn) return;
 
   function showCollectPane(name) {
     Object.keys(collectPanes).forEach(function(key) {
-      collectPanes[key].classList.toggle('hidden', key !== name);
+      if (collectPanes[key]) {
+        collectPanes[key].classList.toggle('hidden', key !== name);
+      }
     });
+    var panel = document.querySelector('.collect-panel');
+    if (panel) panel.classList.toggle('wide', name === 'enrich');
     collectTabs.forEach(function(tab) {
       tab.classList.toggle('active', tab.getAttribute('data-collect-view') === name);
     });
@@ -2653,9 +2731,332 @@ def view_html() -> str:
     else if (collectActive) poll();
   });
 })();
+
+(function() {
+  var dbEl = document.getElementById('enrich-db');
+  if (!dbEl) return;
+  var statusEl = document.getElementById('enrich-status');
+  var stateEl = document.getElementById('enrich-state');
+  var progressEl = document.getElementById('enrich-progress');
+  var countsEl = document.getElementById('enrich-counts');
+  var logEl = document.getElementById('enrich-log');
+  var startBtn = document.getElementById('enrich-start');
+  var stopBtn = document.getElementById('enrich-stop');
+  var noteEl = document.getElementById('enrich-note');
+  var usersWrap = document.getElementById('enrich-users-wrap');
+  var usersEl = document.getElementById('enrich-users');
+  var delayEl = document.getElementById('enrich-delay');
+  var skipEl = document.getElementById('enrich-skip-ngc');
+  var graphSelfEl = document.getElementById('enrich-graph-self-check');
+  var graphCardEl = document.getElementById('enrich-graph-self');
+  var graphNoteEl = document.getElementById('enrich-graph-note');
+  var graphJsonEl = document.getElementById('enrich-graph-json');
+  var signalsEl = document.getElementById('enrich-signals');
+  var scopeEls = Array.prototype.slice.call(
+    document.querySelectorAll('input[name="enrich-scope"]'));
+  var timer = null;
+  var lastStatus = null;
+
+  function setNote(text, failed) {
+    if (!noteEl) return;
+    noteEl.textContent = text || '';
+    noteEl.classList.toggle('error', !!failed);
+  }
+
+  function scopeValue() {
+    for (var i = 0; i < scopeEls.length; i += 1) {
+      if (scopeEls[i].checked) return scopeEls[i].value;
+    }
+    return 'all';
+  }
+
+  function syncScope() {
+    if (usersWrap) usersWrap.classList.toggle('hidden', scopeValue() !== 'list');
+  }
+
+  function text(value) {
+    return value === null || value === undefined ? '' : String(value);
+  }
+
+  function loadDefaults() {
+    fetch('/api/enrich/defaults')
+      .then(function(r) { return r.json(); })
+      .then(function(data) {
+        if (!dbEl.value && data.db) dbEl.value = data.db;
+        var list = document.getElementById('enrich-db-list');
+        if (list) {
+          list.innerHTML = '';
+          (data.databases || []).forEach(function(db) {
+            var option = document.createElement('option');
+            option.value = db.path;
+            option.label = db.name;
+            list.appendChild(option);
+          });
+        }
+        if (!dbEl.value) setNote('Load a database in Analysis first.', true);
+      })
+      .catch(function(err) {
+        setNote('Could not load databases: ' + err.message, true);
+      });
+  }
+
+  function renderSignals(cba, desktopSso) {
+    if (!signalsEl) return;
+    signalsEl.innerHTML = '';
+    var items = [];
+    if (cba && cba.checked && cba.enabled) {
+      items.push({
+        cls: 'cba',
+        text: 'CBA',
+        title: 'Certificate-based authentication is enabled tenant-wide. ' +
+          'GetCredentialType cannot show per-user CBA group scope.'
+      });
+    }
+    if (desktopSso && desktopSso.checked && desktopSso.enabled === true) {
+      items.push({
+        cls: 'sso',
+        text: 'Desktop SSO',
+        title: 'Desktop SSO is enabled for this tenant/domain. ' +
+          'Per-user applicability is not visible from GetCredentialType.'
+      });
+    }
+    if (!items.length) {
+      signalsEl.classList.add('hidden');
+      return;
+    }
+    items.forEach(function(item) {
+      var pill = document.createElement('span');
+      pill.className = 'enrich-signal ' + item.cls;
+      pill.textContent = item.text;
+      pill.title = item.title;
+      signalsEl.appendChild(pill);
+    });
+    signalsEl.classList.remove('hidden');
+  }
+
+  function renderGraphSelf(graph) {
+    if (!graphCardEl) return;
+    if (!graph) {
+      graphCardEl.classList.add('hidden');
+      return;
+    }
+    graphCardEl.classList.remove('hidden');
+    var note = text(graph.status);
+    if (graph.upn) note += ' \u00b7 ' + graph.upn;
+    if (graph.error) note += ' \u00b7 ' + graph.error;
+    if (graphNoteEl) graphNoteEl.textContent = note;
+    if (graphJsonEl) {
+      graphJsonEl.textContent = JSON.stringify(graph, null, 2);
+    }
+  }
+
+  function reloadResults() {
+    if (window.__reloadTable) window.__reloadTable('auth-enrichment-table');
+  }
+
+  function renderStatus(data) {
+    lastStatus = data;
+    if (statusEl) statusEl.classList.remove('hidden');
+    var state = text(data.status || 'idle');
+    if (stateEl) {
+      stateEl.textContent = (state === 'idle' && data.loaded_from_db)
+        ? 'Loaded' : state.charAt(0).toUpperCase() + state.slice(1);
+    }
+    if (data.status === 'idle' && data.loaded_from_db) {
+      setNote(data.message || 'Loaded from database.', false);
+    }
+    if (progressEl) {
+      progressEl.textContent = data.total
+        ? text(data.processed || 0) + '/' + text(data.total) : '';
+    }
+    var bits = [];
+    if (data.throttled) bits.push('throttled ' + data.throttled);
+    if (data.errors) bits.push('errors ' + data.errors);
+    if (data.persist_error) bits.push('persist warning');
+    if (countsEl) countsEl.textContent = bits.join(' \u00b7 ');
+    if (logEl) {
+      logEl.textContent = (data.log || []).join('\n');
+      logEl.scrollTop = logEl.scrollHeight;
+    }
+    var running = data.status === 'running' || data.status === 'stopping';
+    if (startBtn) startBtn.disabled = running;
+    if (stopBtn) stopBtn.disabled = !running;
+    if (data.status === 'error') {
+      setNote(data.error || 'Enrichment failed.', true);
+    } else if (data.status === 'done') {
+      setNote(data.message || 'Completed.', false);
+    } else if (data.status === 'stopped') {
+      setNote('Stopped.', false);
+    } else if (data.status === 'running') {
+      setNote(data.message || 'Running...', false);
+    }
+    renderSignals(data.cba, data.desktop_sso);
+    renderGraphSelf(data.graph_self);
+    reloadResults();
+  }
+
+  function poll() {
+    clearTimeout(timer);
+    fetch('/api/enrich/status')
+      .then(function(r) { return r.json(); })
+      .then(function(data) {
+        renderStatus(data);
+        if (data.status === 'running' || data.status === 'stopping') {
+          timer = setTimeout(poll, 1000);
+        }
+      })
+      .catch(function(err) {
+        setNote('Status error: ' + err.message, true);
+      });
+  }
+
+  function start() {
+    var db = dbEl.value.trim();
+    if (!db) {
+      setNote('Load a database in Analysis first.', true);
+      return;
+    }
+    var scope = scopeValue();
+    var users = scope === 'list' ? (usersEl ? usersEl.value : '') : '';
+    if (scope === 'list' && !users.trim()) {
+      setNote('Paste at least one user.', true);
+      return;
+    }
+    var delay = parseFloat(delayEl ? delayEl.value : '1');
+    if (isNaN(delay) || delay < 0) delay = 1;
+    var payload = {
+      db: db,
+      scope: scope,
+      users: users,
+      delay: delay,
+      skip_ngc: !!(skipEl && skipEl.checked),
+      graph_self: !!(graphSelfEl && graphSelfEl.checked)
+    };
+    setNote('Starting enrichment...', false);
+    if (startBtn) startBtn.disabled = true;
+    if (stopBtn) stopBtn.disabled = false;
+    if (signalsEl) {
+      signalsEl.classList.add('hidden');
+      signalsEl.innerHTML = '';
+    }
+    fetch('/api/enrich/start', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(payload)
+    })
+      .then(function(r) {
+        return r.json().then(function(data) {
+          return {ok: r.ok, data: data};
+        });
+      })
+      .then(function(result) {
+        if (!result.ok) {
+          setNote(result.data.error || 'Could not start enrichment.', true);
+          if (startBtn) startBtn.disabled = false;
+          if (stopBtn) stopBtn.disabled = true;
+          return;
+        }
+        renderStatus(result.data);
+        timer = setTimeout(poll, 700);
+      })
+      .catch(function(err) {
+        setNote('Could not start enrichment: ' + err.message, true);
+        if (startBtn) startBtn.disabled = false;
+        if (stopBtn) stopBtn.disabled = true;
+      });
+  }
+
+  function stop() {
+    fetch('/api/enrich/stop', {method: 'POST'})
+      .then(function(r) { return r.json(); })
+      .then(function(data) {
+        renderStatus(data);
+        poll();
+      })
+      .catch(function(err) {
+        setNote('Could not stop enrichment: ' + err.message, true);
+      });
+  }
+
+  scopeEls.forEach(function(el) {
+    el.addEventListener('change', syncScope);
+  });
+  if (startBtn) startBtn.addEventListener('click', start);
+  if (stopBtn) stopBtn.addEventListener('click', stop);
+  document.addEventListener('app:view', function(event) {
+    if (event.detail === 'analysis') poll();
+  });
+
+  loadDefaults();
+  syncScope();
+  poll();
+})();
 </script>
 """.replace("__DEFAULT_OUT__", default_out).replace(
-    "__DEFAULT_AADGRAPH_OUT__", default_aad_out)
+    "__DEFAULT_AADGRAPH_OUT__", default_aad_out).replace(
+    "__AUTH_ENRICH_TOOL__", auth_enrich_tool_html())
+
+
+def auth_enrich_tool_html() -> str:
+    """Enrichment controls for the Collect view (results render under Analysis)."""
+    return r"""<input id="enrich-db" type="hidden" value="">
+    <div class="collect-card">
+      <div class="enrich-scope">
+        <label class="collect-check">
+          <input type="radio" name="enrich-scope" value="all" checked>
+          <span>All users in the database</span>
+        </label>
+        <label class="collect-check">
+          <input type="radio" name="enrich-scope" value="list">
+          <span>Paste a list of users</span>
+        </label>
+      </div>
+      <label class="collect-field hidden" id="enrich-users-wrap">
+        <span>Users (one per line; UPN, email, or object ID)</span>
+        <textarea id="enrich-users" spellcheck="false"
+                  placeholder="alice@contoso.com&#10;bob@contoso.com"></textarea>
+      </label>
+      <div class="enrich-grid">
+        <label class="collect-field">
+          <span>Delay between queries (seconds)</span>
+          <input id="enrich-delay" type="number" min="0" max="30"
+                 step="0.25" value="1">
+        </label>
+        <div>
+          <label class="collect-check">
+            <input type="checkbox" id="enrich-skip-ngc" checked>
+            <span>Skip RemoteNGC checks (avoids Authenticator pushes)</span>
+          </label>
+          <label class="collect-check">
+            <input type="checkbox" id="enrich-graph-self-check" checked>
+            <span>Check the selected token with Graph</span>
+          </label>
+        </div>
+      </div>
+      <div class="collect-check-note">
+        Results are written to the loaded analysis database and appear under
+        Analysis &rarr; Authentication.
+      </div>
+      <div class="collect-actions">
+        <button type="button" class="mode-btn" id="enrich-start">Start enrichment</button>
+        <button type="button" class="mode-btn stop-btn" id="enrich-stop" disabled>Stop</button>
+        <span class="muted" id="enrich-note"></span>
+      </div>
+    </div>
+    <div class="enrich-signals hidden" id="enrich-signals"></div>
+    <div class="collect-status hidden" id="enrich-status">
+      <div class="collect-status-head">
+        <b id="enrich-state">Idle</b>
+        <span class="muted" id="enrich-progress"></span>
+        <span class="mono" id="enrich-counts"></span>
+      </div>
+      <pre class="collect-log" id="enrich-log"></pre>
+    </div>
+    <div class="collect-card hidden" id="enrich-graph-self">
+      <h2 class="enrich-graph-title">Graph self check</h2>
+      <div class="muted" id="enrich-graph-note"></div>
+      <pre class="enrich-json" id="enrich-graph-json"></pre>
+    </div>"""
 
 
 def tokens_view_html() -> str:
